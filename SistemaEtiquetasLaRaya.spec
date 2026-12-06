@@ -1,0 +1,78 @@
+# -*- mode: python ; coding: utf-8 -*-
+# Sistema de Etiquetas LA RAYA - versión de 64 bits (único .spec del programa).
+# Compilar con el Python de 64 bits:
+#   "C:\Users\Admin\AppData\Local\Python\pythoncore-3.14-64\python.exe" -m PyInstaller SistemaEtiquetasLaRaya.spec
+# (win32print / win32ui son módulos de pywin32; funcionan en 64 bits aunque digan "win32").
+from PyInstaller.utils.hooks import collect_all
+
+datas = [('C:/Users/Admin/AppData/Local/Python/pythoncore-3.14-64/Lib/site-packages/customtkinter', 'customtkinter')]
+binaries = []
+hiddenimports = ['PIL._tkinter_finder', 'win32print', 'win32ui', 'qrcode']
+# COPIA 01: diseño 35, vista Ofertas y herramientas de administrador
+hiddenimports += ['logica.dibujo', 'logica.diseno35', 'logica.promociones', 'vistas.selector_tipo', 'vistas.vista_ofertas', 'ofertas',
+                  'admin', 'actualizador', 'version', 'editor_ofertas', 'generador_ofertas', 'base_productos', 'PIL.ImageWin']
+# navegador_ofertas.py lo corre el Python 3.15 (pywebview) como archivo aparte.
+# Conviene dejar también una copia de navegador_ofertas.py y config_ofertas.json
+# junto al .exe (ahí se buscan primero).
+datas += [('navegador_ofertas.py', '.'), ('config_ofertas.json', '.')]
+# Botón de actualización (actualizador.py, version.py) y el hash de la contraseña de administrador
+# (clave_admin.dat: va dentro del .exe pero NO se sube a GitHub, está en .gitignore).
+datas += [('clave_admin.dat', '.')]
+tmp_ret = collect_all('pandas')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('numpy')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+
+
+a = Analysis(
+    ['main.py'],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+    optimize=0,
+)
+pyz = PYZ(a.pure)
+splash = Splash(
+    'splash.png',
+    binaries=a.binaries,
+    datas=a.datas,
+    text_pos=None,
+    text_size=12,
+    minify_script=True,
+    always_on_top=True,
+)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    splash,
+    [],
+    exclude_binaries=True,
+    name='SistemaEtiquetasLaRaya',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    splash.binaries,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    name='SistemaEtiquetasLaRaya',
+)

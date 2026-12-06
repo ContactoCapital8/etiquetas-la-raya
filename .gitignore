@@ -1,0 +1,27 @@
+# ---- Datos de la usuaria / de la tienda (NO se suben) ----
+sistema_laraya.db
+sistema_laraya.db-*
+config.json
+ofertas_datos.json
+datos_navegador/
+pruebas_etiqueta/
+respaldos/
+respaldos_actualizacion/
+RESPALDOS*/
+actualizacion.log
+
+# ---- Contraseña de administrador (el hash va dentro del .exe pero no en GitHub) ----
+clave_admin.dat
+
+# ---- Compilados y temporales ----
+dist/
+build/
+__pycache__/
+*.pyc
+*.zip
+*.rar
+*.log
+.venv/
+entorno32/
+.vscode/
+PUBLICAR ACTUALIZACION/
