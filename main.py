@@ -8,6 +8,23 @@ from datetime import datetime
 import ctypes
 
 # =================================================================
+# 🌐 NAVEGADOR INTEGRADO DE OFERTAS
+# El programa se vuelve a abrir a sí mismo (el .exe compilado o main.py con este
+# mismo Python) con --navegador-ofertas para mostrar la página dentro de la pestaña
+# Ofertas. Va ANTES del candado de "una sola ventana" y no abre el programa principal.
+# =================================================================
+if len(sys.argv) > 1 and sys.argv[1] == "--navegador-ofertas":
+    try:
+        import pyi_splash
+        pyi_splash.close()
+    except Exception:
+        pass
+    import navegador_ofertas
+    navegador_ofertas.ejecutar(sys.argv[2:])
+    sys.exit(0)
+# =================================================================
+
+# =================================================================
 # 🛡️ ESCUDO ANTI-DESESPERADOS (CANDADO MUTEX)
 # =================================================================
 mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "LaRaya_Etiquetas_Unico")

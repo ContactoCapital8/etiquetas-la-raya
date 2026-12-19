@@ -11,10 +11,14 @@ hiddenimports = ['PIL._tkinter_finder', 'win32print', 'win32ui', 'qrcode']
 # COPIA 01: diseño 35, vista Ofertas y herramientas de administrador
 hiddenimports += ['logica.dibujo', 'logica.diseno35', 'logica.promociones', 'vistas.selector_tipo', 'vistas.vista_ofertas', 'ofertas',
                   'admin', 'actualizador', 'version', 'editor_ofertas', 'generador_ofertas', 'base_productos', 'PIL.ImageWin']
-# navegador_ofertas.py lo corre el Python 3.15 (pywebview) como archivo aparte.
-# Conviene dejar también una copia de navegador_ofertas.py y config_ofertas.json
-# junto al .exe (ahí se buscan primero).
-datas += [('navegador_ofertas.py', '.'), ('config_ofertas.json', '.')]
+# Navegador integrado de Ofertas: va DENTRO del .exe (pywebview + WebView2) y se abre
+# volviendo a ejecutar el propio .exe con --navegador-ofertas. No necesita otro Python.
+datas += [('config_ofertas.json', '.')]
+hiddenimports += ['navegador_ofertas']
+for _paq in ('webview', 'pythonnet', 'clr_loader'):
+    tmp_ret = collect_all(_paq)
+    datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports += ['clr', 'webview.platforms.edgechromium', 'webview.platforms.winforms']
 # Botón de actualización (actualizador.py, version.py) y el hash de la contraseña de administrador
 # (clave_admin.dat: va dentro del .exe pero NO se sube a GitHub, está en .gitignore).
 datas += [('clave_admin.dat', '.')]

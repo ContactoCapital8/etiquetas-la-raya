@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """Vista 'Ofertas': la página de ofertas de LA RAYA dentro del programa.
 
-La página se muestra con un navegador integrado (WebView2) que corre en un
-proceso aparte con el Python que tiene pywebview (ver ofertas.py). Si ese
-Python no existe, se muestra un aviso y un botón para abrirla en el
-navegador normal.
+La página se muestra con un navegador integrado (WebView2) que corre en una
+copia del propio programa (ver ofertas.py). Si no se puede mostrar, aparece
+un aviso y el botón "Abrir en el navegador normal".
 """
 import customtkinter as ctk
 

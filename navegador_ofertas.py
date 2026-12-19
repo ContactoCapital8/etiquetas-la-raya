@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """Navegador sin bordes para la vista 'Ofertas' del Sistema de Etiquetas.
 
-Lo lanza ofertas.py con un Python que tenga pywebview:
-    python navegador_ofertas.py URL TITULO PID_DEL_PROGRAMA
+Lo abre el propio programa (main.py) cuando se vuelve a ejecutar con:
+    --navegador-ofertas URL TITULO PID_DEL_PROGRAMA
+(compilado: SistemaEtiquetasLaRaya.exe; sin compilar: este mismo Python con main.py).
+Usa pywebview con WebView2 (Edge), que ya va dentro del programa: no necesita
+ningún Python instalado en la PC.
 Lee órdenes por la entrada estándar:  "url <direccion>"  |  "salir"
 Se cierra solo si el programa se cierra.
 """
@@ -12,12 +15,11 @@ import time
 import threading
 import ctypes
 
-import webview
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "https://sites.google.com/view/contactocapital/inicio"
-TITULO = sys.argv[2] if len(sys.argv) > 2 else "LA RAYA Ofertas embebido"
-PID_PADRE = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos_navegador")
+def _carpeta_programa():
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
 
 
 def terminar(win):
@@ -34,36 +36,64 @@ def _destruir(win):
         pass
 
 
-def vigilar_padre(win):
-    if not PID_PADRE:
+def vigilar_padre(win, pid_padre):
+    if not pid_padre:
         return
     k32 = ctypes.windll.kernel32
     k32.OpenProcess.restype = ctypes.c_void_p
-    h = k32.OpenProcess(0x00100000, False, PID_PADRE)   # SYNCHRONIZE
+    h = k32.OpenProcess(0x00100000, False, pid_padre)   # SYNCHRONIZE
     if h:
         k32.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)
     terminar(win)
 
 
 def ordenes(win):
-    for linea in sys.stdin:
-        linea = linea.strip()
-        if linea == "salir":
-            break
-        if linea.startswith("url "):
-            try:
-                win.load_url(linea[4:].strip())
-            except Exception:
-                pass
+    entrada = sys.stdin
+    if entrada is None:          # programa sin consola: se leen las órdenes de la tubería
+        try:
+            import io
+            entrada = io.open(0, "r", encoding="utf-8", errors="replace", closefd=False)
+        except Exception:
+            return
+    try:
+        for linea in entrada:
+            linea = linea.strip()
+            if linea == "salir":
+                break
+            if linea.startswith("url "):
+                try:
+                    win.load_url(linea[4:].strip())
+                except Exception:
+                    pass
+    except Exception:
+        return
     terminar(win)
 
 
-def arrancar(win):
-    threading.Thread(target=vigilar_padre, args=(win,), daemon=True).start()
-    threading.Thread(target=ordenes, args=(win,), daemon=True).start()
+def ejecutar(args=None):
+    """Abre la ventana del navegador integrado. args = [URL, TITULO, PID_DEL_PROGRAMA]."""
+    import webview
+    args = list(sys.argv[1:] if args is None else args)
+    url = args[0] if len(args) > 0 and args[0] else "https://sites.google.com/view/contactocapital/inicio"
+    titulo = args[1] if len(args) > 1 else "LA RAYA Ofertas embebido"
+    try:
+        pid_padre = int(args[2]) if len(args) > 2 else 0
+    except ValueError:
+        pid_padre = 0
+    datos = os.path.join(_carpeta_programa(), "datos_navegador")
+
+    ventana = webview.create_window(titulo, url, frameless=True, width=900, height=600,
+                                    x=-20000, y=-20000, easy_drag=False)
+
+    def arrancar(win):
+        threading.Thread(target=vigilar_padre, args=(win, pid_padre), daemon=True).start()
+        threading.Thread(target=ordenes, args=(win,), daemon=True).start()
+
+    try:
+        webview.start(arrancar, ventana, private_mode=False, storage_path=datos, gui="edgechromium")
+    except Exception:
+        os._exit(3)
 
 
 if __name__ == "__main__":
-    ventana = webview.create_window(TITULO, URL, frameless=True, width=900, height=600,
-                                    x=-20000, y=-20000, easy_drag=False)
-    webview.start(arrancar, ventana, private_mode=False, storage_path=DATOS)
+    ejecutar()

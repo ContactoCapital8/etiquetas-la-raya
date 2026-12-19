@@ -2,9 +2,10 @@
 """Vista 'Ofertas': muestra una página web DENTRO del Sistema de Etiquetas.
 
 Cómo funciona (sin instalar nada nuevo):
-  - navegador_ofertas.py se corre con un Python que ya tiene pywebview
-    (por defecto pythoncore-3.15-64) y abre una ventana sin bordes con
-    WebView2 (Edge).
+  - El propio programa se vuelve a abrir a sí mismo con --navegador-ofertas
+    (compilado: SistemaEtiquetasLaRaya.exe; sin compilar: este mismo Python con
+    main.py). Esa copia abre una ventana sin bordes con pywebview / WebView2
+    (Edge), que ya va dentro del programa. No depende de ningún Python aparte.
   - Aquí buscamos esa ventana y la metemos como "hija" dentro del marco de
     la pestaña (SetParent), así se ve como parte del programa.
   - La URL se cambia en config_ofertas.json  ->  {"url_ofertas": "https://..."}
@@ -15,7 +16,6 @@ import json
 import time
 import subprocess
 import webbrowser
-import importlib.util
 import tkinter as tk
 
 try:
@@ -53,7 +53,9 @@ BASE = _carpeta_programa()
 CONFIG = os.path.join(BASE, "config_ofertas.json")
 SCRIPT = _buscar_script()
 URL_DEFECTO = "https://sites.google.com/view/contactocapital/inicio"
-PYTHON_DEFECTO = r"C:\Users\Admin\AppData\Local\Python\pythoncore-3.15-64\python.exe"
+MSG_NO_SE_PUDO = ("No se pudo mostrar la página de ofertas aquí.\n"
+                  "Revisa tu conexión a internet y prueba «Recargar»,\n"
+                  "o ábrela en tu navegador normal:")
 
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
@@ -106,16 +108,13 @@ def leer_config():
     return cfg
 
 
-def buscar_python():
-    """Python con pywebview: el de la config, el 3.15, o este mismo si ya lo tiene."""
-    cfg = leer_config()
-    candidatos = [cfg.get("python_navegador"), PYTHON_DEFECTO]
-    if importlib.util.find_spec("webview") is not None:
-        candidatos.insert(0, sys.executable)
-    for c in candidatos:
-        if c and os.path.isfile(c):
-            return c
-    return None
+def comando_navegador(url, titulo):
+    """Orden para abrir el navegador integrado con el propio programa (nunca otro Python)."""
+    extra = [url, titulo, str(os.getpid())]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--navegador-ofertas"] + extra
+    principal = os.path.join(BASE, "main.py")
+    return [sys.executable, principal, "--navegador-ofertas"] + extra
 
 
 def ventanas_de(pid, titulo):
@@ -172,7 +171,7 @@ class PestanaOfertas:
         self.host.pack(fill="both", expand=True, padx=6, pady=(0, 6))
         self.aviso = tk.Label(self.host, text="", bg="white", font=("Segoe UI", 12), justify="center")
         self.aviso.place(relx=0.5, rely=0.4, anchor="center")
-        self.btn_fuera = tk.Button(self.host, text="Abrir la página en el navegador normal",
+        self.btn_fuera = tk.Button(self.host, text="Abrir en el navegador normal",
                                    command=self.abrir_fuera, font=("Segoe UI", 11))
         self.host.bind("<Configure>", lambda e: self._ajustar())
         self._actualizar_lbl()
@@ -245,32 +244,26 @@ class PestanaOfertas:
 
     # ------------------------------------------------------------------
     def _lanzar(self):
-        py = buscar_python()
-        if not py or not os.path.isfile(SCRIPT):
-            self._mensaje("No encontré el Python con pywebview para mostrar la página aquí\n"
-                          f"(se esperaba en {PYTHON_DEFECTO}).\n\n"
-                          "Puedes abrirla en tu navegador normal:", True)
-            return
-        self._mensaje("Cargando página de ofertas.")
+        self._mensaje("Cargando página de ofertas…")
         self.hwnd = None
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self.proc = subprocess.Popen([py, SCRIPT, self.url(), self.titulo, str(os.getpid())],
+            self.proc = subprocess.Popen(comando_navegador(self.url(), self.titulo),
                                          cwd=BASE, stdin=subprocess.PIPE, creationflags=flags)
-        except Exception as ex:
-            self._mensaje(f"No pude abrir el navegador integrado:\n{ex}", True)
+        except Exception:
+            self._mensaje(MSG_NO_SE_PUDO, True)
             return
         self._t0 = time.time()
         self.root.after(300, self._buscar_ventana)
 
     def _buscar_ventana(self):
         if not self._vivo():
-            self._mensaje("El navegador integrado se cerró solo.\nPrueba 'Recargar' o ábrela fuera:", True)
+            self._mensaje(MSG_NO_SE_PUDO, True)
             return
         hs = ventanas_de(self.proc.pid, self.titulo)
         if not hs:
             if time.time() - self._t0 > 30:
-                self._mensaje("El navegador integrado tardó demasiado en abrir.\nPrueba 'Recargar' o ábrela fuera:", True)
+                self._mensaje(MSG_NO_SE_PUDO, True)
                 return
             self.root.after(250, self._buscar_ventana)
             return
