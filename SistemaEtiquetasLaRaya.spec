@@ -22,6 +22,8 @@ hiddenimports += ['clr', 'webview.platforms.edgechromium', 'webview.platforms.wi
 # Botón de actualización (actualizador.py, version.py) y el hash de la contraseña de administrador
 # (clave_admin.dat: va dentro del .exe pero NO se sube a GitHub, está en .gitignore).
 datas += [('clave_admin.dat', '.')]
+# Logo blanco para la franja negra de las etiquetas de precios normales (logica/diseno35.py).
+datas += [('logo_ticket.png', '.')]
 tmp_ret = collect_all('pandas')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('numpy')

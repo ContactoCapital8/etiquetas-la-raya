@@ -5,6 +5,11 @@ arriba, precio enorme abajo, ID/fecha a la derecha y cajas de precios extra.
 Para los kileados se agrega la etiqueta de GRANEL estilo "invertido"
 con fuente Arial Black, igual que en el probador.
 """
+import os
+import sys
+
+from PIL import Image
+
 from .dibujo import (Lienzo, ANCHO, fuente, asc, desc, alto_linea, ajustar,
                      limpiar, num)
 
@@ -17,13 +22,86 @@ TITULO = f"Diseño {NUMERO} - {NOMBRE}"
 GRANEL_ESTILO = "invertido"
 GRANEL_FUENTE = "arialblack"
 
+# Logo "3B": logo blanco pequeño (~95 px de ancho) en la esquina derecha de la
+# franja negra del nombre. El nombre usa solo el espacio que queda a la izquierda.
+LOGO_ARCHIVO = "logo_ticket.png"
+LOGO_ANCHO = 95
+LOGO_MARGEN_DER = 14        # separación del logo al borde derecho
+LOGO_SEPARACION = 16        # separación mínima entre el nombre y el logo
+_logo_cache = {}
+
+
+def _rutas_logo():
+    aqui = os.path.dirname(os.path.abspath(__file__))          # carpeta logica
+    rutas = []
+    if getattr(sys, "_MEIPASS", None):                          # compilado
+        rutas.append(os.path.join(sys._MEIPASS, LOGO_ARCHIVO))
+    if getattr(sys, "frozen", False):
+        rutas.append(os.path.join(os.path.dirname(sys.executable), LOGO_ARCHIVO))
+    rutas += [os.path.join(os.path.dirname(aqui), LOGO_ARCHIVO), os.path.join(aqui, LOGO_ARCHIVO)]
+    return rutas
+
+
+def cargar_logo_ticket():
+    """Logo blanco con transparencia (imagen 'L' = qué tan blanco es cada punto), o None si no está."""
+    if "img" not in _logo_cache:
+        img = None
+        for ruta in _rutas_logo():
+            if os.path.isfile(ruta):
+                try:
+                    im = Image.open(ruta)
+                    im.load()
+                    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                        img = im.convert("RGBA").getchannel("A")
+                    else:
+                        img = im.convert("L")
+                    break
+                except Exception:
+                    img = None
+        _logo_cache["img"] = img
+    return _logo_cache["img"]
+
+
+def _pegar_logo(lz, h_banda):
+    """Pega el logo a la derecha de la franja negra (alto h_banda), centrado verticalmente.
+    Regresa el ancho reservado a la derecha (0 si no hay logo)."""
+    try:
+        logo = cargar_logo_ticket()
+        if logo is None:
+            return 0
+        alto = max(1, round(logo.height * LOGO_ANCHO / logo.width))
+        if alto > h_banda - 6:                      # franja muy baja: se ajusta al alto
+            alto = max(1, h_banda - 6)
+            ancho = max(1, round(logo.width * alto / logo.height))
+        else:
+            ancho = LOGO_ANCHO
+        mascara = logo.resize((ancho, alto), Image.LANCZOS)
+        x = W - LOGO_MARGEN_DER - ancho
+        y = max(0, (h_banda - alto) // 2)
+        lz.img.paste(255, (int(x), int(y)), mascara)
+        lz.items.append(("logo", "", (x, y, x + ancho, y + alto)))
+        return LOGO_MARGEN_DER + ancho + LOGO_SEPARACION
+    except Exception:
+        return 0
+
+
+def _reservado_logo():
+    """Ancho que se aparta a la derecha para el logo (0 si no hay logo)."""
+    try:
+        return (LOGO_MARGEN_DER + LOGO_ANCHO + LOGO_SEPARACION) if cargar_logo_ticket() is not None else 0
+    except Exception:
+        return 0
+
 
 def dibujar_principal(lz, p):
     """Etiqueta principal (copiada de disenos.d_conveniencia del probador)."""
-    f, lin = ajustar(limpiar(p["nombre"]).upper(), "arial", W - 2 * M, 34, 18, 3)
+    reservado = _reservado_logo()
+    f, lin = ajustar(limpiar(p["nombre"]).upper(), "arial", W - 2 * M - reservado, 34, 18, 3)
     h = alto_linea(f) * (len(lin) - 1) + asc(f) + desc(f) + 22
     lz.rect(0, 0, W, h, fill=0)
-    lz.nombre(p, M, W - M, 11, "arial", 34, 18, 3, "l", fill=255)
+    lz.nombre(p, M, W - M - reservado, 11, "arial", 34, 18, 3, "l", fill=255)
+    if reservado:
+        _pegar_logo(lz, h)
     y = h + 8
     y = lz.precio(p["precio_unitario"], M, W - M, y, "arialblack", 170, "l") + 4
     lz.texto(M, y + 4, "precio por pieza", fuente("arial_r", 20), tipo="txt")
