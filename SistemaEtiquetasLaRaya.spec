@@ -24,6 +24,8 @@ hiddenimports += ['clr', 'webview.platforms.edgechromium', 'webview.platforms.wi
 datas += [('clave_admin.dat', '.')]
 # Logo blanco para la franja negra de las etiquetas de precios normales (logica/diseno35.py).
 datas += [('logo_ticket.png', '.')]
+# Banner de la pantalla de Inicio (main.py): va dentro de _internal\banner.png.
+datas += [('banner.png', '.')]
 tmp_ret = collect_all('pandas')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('numpy')

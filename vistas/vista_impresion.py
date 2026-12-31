@@ -16,7 +16,8 @@ class VistaImpresion(ctk.CTkFrame):
         self.advertencia_mostrada = False
 
         self.grid_columnconfigure((0, 1), weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        # Filas de las tarjetas: izquierda "Por Búsqueda" ocupa las 3; derecha 3 filas apiladas.
+        self.grid_rowconfigure((1, 2, 3), weight=1)
 
         frame_top = ctk.CTkFrame(self, fg_color="transparent")
         frame_top.grid(row=0, column=0, columnspan=2, padx=40, pady=(30, 10), sticky="ew")
@@ -31,6 +32,9 @@ class VistaImpresion(ctk.CTkFrame):
                                     font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"), 
                                     command=self.sincronizar_portapapeles)
         self.btn_db.grid(row=0, column=1, sticky="e")
+        # En ventanas angostas el botón baja debajo del título para que no se corte.
+        self._btn_db_abajo = False
+        frame_top.bind("<Configure>", self._acomodar_encabezado)
 
         # Tipo de etiqueta: Normal | ¡Oferta! | Promo grande
         self.selector_tipo = SelectorTipoEtiqueta(frame_top, colores, al_cambiar=self.cambio_tipo,
@@ -52,39 +56,62 @@ class VistaImpresion(ctk.CTkFrame):
 
         self.var_opcion = ctk.IntVar(value=4)
 
-        self.t1 = self.crear_tarjeta_base(1, 0, "Última Actualización", "Imprime los cambios recientes.", 1)
+        # Columna derecha, de arriba a abajo: Grupo, Código Único, Última Actualización.
         self.t2 = self.crear_tarjeta_base(1, 1, "Por Grupo de Productos", "Filtra por categoría.", 2)
         self.combo_grupos = ctk.CTkComboBox(self.t2, values=["Cargando..."], font=ctk.CTkFont(family="Segoe UI", size=13), 
                                             fg_color=colores["blanco_tarjetas"], border_color=colores["lila_claro"])
-        self.combo_grupos.pack(padx=25, pady=(0, 20), fill="x")
+        self.combo_grupos.pack(padx=25, pady=(0, 10), fill="x")
 
-        self.t3 = self.crear_tarjeta_base(2, 0, "Por Búsqueda", "Escribe para buscar un producto.", 4)
+        # Columna izquierda: "Por Búsqueda" grande, a toda la altura.
+        self.t3 = self.crear_tarjeta_base(1, 0, "Por Búsqueda", "Escribe para buscar un producto.", 4)
+        self.t3.grid_configure(rowspan=3)
         self.entry_buscar = ctk.CTkEntry(self.t3, placeholder_text="Ej. Avena, Bolsa negra...", font=ctk.CTkFont(family="Segoe UI", size=14))
         self.entry_buscar.pack(padx=25, pady=(0, 5), fill="x")
         self.entry_buscar.bind("<KeyRelease>", self.realizar_busqueda)
         
         self.listbox_res = Listbox(self.t3, height=4, exportselection=False, font=("Segoe UI", 11), selectbackground=colores["lavanda_medio"], 
                                    relief="flat", bg=colores["blanco_tarjetas"], highlightthickness=1, highlightcolor=colores["lila_claro"])
-        self.listbox_res.pack(padx=25, pady=(0, 20), fill="x")
+        self.listbox_res.pack(padx=25, pady=(0, 20), fill="both", expand=True)
 
         self.t4 = self.crear_tarjeta_base(2, 1, "Código Único", "Teclea o escanea el ID exacto.", 3)
+        self.t1 = self.crear_tarjeta_base(3, 1, "Última Actualización", "Imprime los cambios recientes.", 1)
         self.entry_unico = ctk.CTkEntry(self.t4, placeholder_text="ID del producto...", justify="center", 
                                         font=ctk.CTkFont(family="Segoe UI", size=18, weight="bold"))
-        self.entry_unico.pack(padx=25, pady=(0, 20), fill="x")
+        self.entry_unico.pack(padx=25, pady=(0, 10), fill="x")
         self.entry_unico.bind("<Return>", lambda e: self.ejecutar_impresion())
 
         self.btn_imprimir = ctk.CTkButton(self, text="🖨 IMPRIMIR SELECCIÓN", height=55, corner_radius=15,
                                           fg_color=colores["exito"], hover_color="#00A892",
                                           font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"), 
                                           command=self.ejecutar_impresion)
-        self.btn_imprimir.grid(row=3, column=0, columnspan=2, padx=40, pady=(10, 30), sticky="ew")
+        self.btn_imprimir.grid(row=4, column=0, columnspan=2, padx=40, pady=(10, 30), sticky="ew")
         
         self.actualizar_combobox()
+
+    def _acomodar_encabezado(self, event=None):
+        """Si el título y el botón no caben lado a lado, pone el botón debajo (a la derecha)."""
+        try:
+            ancho = self.btn_db.master.winfo_width()
+            titulo = self.btn_db.master.grid_slaves(row=0, column=0)[0]
+            necesario = titulo.winfo_reqwidth() + self.btn_db.winfo_reqwidth() + 20
+            abajo = ancho > 1 and ancho < necesario
+            if abajo != self._btn_db_abajo:
+                self._btn_db_abajo = abajo
+                if abajo:
+                    self.btn_db.grid_configure(row=1, column=0, columnspan=2, sticky="e", pady=(10, 0))
+                    self.selector_tipo.grid_configure(row=2)
+                    self.frame_promo.grid_configure(row=3)
+                else:
+                    self.btn_db.grid_configure(row=0, column=1, columnspan=1, sticky="e", pady=0)
+                    self.selector_tipo.grid_configure(row=1)
+                    self.frame_promo.grid_configure(row=2)
+        except Exception:
+            pass
 
     # ------------------------------------------------- tipo de etiqueta
     def cambio_tipo(self, tipo):
         if self.selector_tipo.es_promo():
-            self.frame_promo.grid(row=2, column=0, columnspan=2, pady=(10, 0), sticky="w")
+            self.frame_promo.grid(row=3 if self._btn_db_abajo else 2, column=0, columnspan=2, pady=(10, 0), sticky="w")
             self.btn_imprimir.configure(text="🖨 IMPRIMIR PROMOCIÓN")
         else:
             self.frame_promo.grid_remove()
@@ -144,14 +171,14 @@ class VistaImpresion(ctk.CTkFrame):
 
     def crear_tarjeta_base(self, row, col, titulo, desc, valor):
         tarjeta = ctk.CTkFrame(self, corner_radius=20, fg_color=self.colores["fondo_principal"])
-        tarjeta.grid(row=row, column=col, padx=20, pady=12, sticky="nsew")
+        tarjeta.grid(row=row, column=col, padx=20, pady=6, sticky="nsew")
         rb = ctk.CTkRadioButton(tarjeta, text=titulo, variable=self.var_opcion, value=valor, 
                                 font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"), 
                                 text_color=self.colores["morado_intenso"], fg_color=self.colores["violeta_brillante"], 
                                 hover_color=self.colores["lavanda_medio"])
-        rb.pack(anchor="w", padx=25, pady=(18, 5))
+        rb.pack(anchor="w", padx=25, pady=(10, 2))
         ctk.CTkLabel(tarjeta, text=desc, font=ctk.CTkFont(family="Segoe UI", size=12), 
-                     text_color=self.colores["texto_secundario"]).pack(anchor="w", padx=55, pady=(0, 12))
+                     text_color=self.colores["texto_secundario"]).pack(anchor="w", padx=55, pady=(0, 6))
         return tarjeta
 
     def actualizar_combobox(self):

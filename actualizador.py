@@ -279,6 +279,9 @@ class _Estado:
 
 def _poner_texto(boton, texto, **kw):
     try:
+        if getattr(boton, "ancho_automatico", False):
+            fuente = boton.cget("font")
+            kw["width"] = fuente.measure(texto) + 16
         boton.configure(text=texto, **kw)
     except Exception:
         pass
