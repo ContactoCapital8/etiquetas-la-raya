@@ -1,5 +1,6 @@
 import customtkinter as ctk
 from PIL import Image, ImageDraw
+from datetime import datetime
 import json
 import os
 import sys
@@ -25,9 +26,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "--navegador-ofertas":
 # =================================================================
 # 🛡️ ESCUDO ANTI-DESESPERADOS (CANDADO MUTEX)
 # =================================================================
-mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "LaRaya_Etiquetas_Unico")
-if ctypes.windll.kernel32.GetLastError() == 183:
-    sys.exit(0)
+if sys.platform == "win32":
+    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "LaRaya_Etiquetas_Unico")
+    if ctypes.windll.kernel32.GetLastError() == 183:
+        sys.exit(0)
 # =================================================================
 
 from logica.base_datos import obtener_conexion_db
@@ -37,45 +39,59 @@ from vistas.vista_historial import VistaHistorial
 from vistas.vista_personalizada import VistaPersonalizada
 from vistas.vista_ajustes import VistaAjustes
 from vistas.vista_ofertas import VistaOfertas
+from vistas.vista_movimientos import VistaMovimientos
+from vistas.vista_asistencia import VistaAsistencia
 import admin
 import actualizador
 from version import VERSION
 
+
 def obtener_ruta_raiz():
-    if getattr(sys, 'frozen', False):
+    if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
-    else:
-        return os.path.dirname(os.path.abspath(__file__))
+    return os.path.dirname(os.path.abspath(__file__))
+
 
 def cargar_configuracion():
-    ruta = os.path.join(obtener_ruta_raiz(), "config.json")
-    
+    env_dir = os.environ.get("LARAYA_CARPETA_DATOS", "").strip()
+    base_cfg = env_dir if env_dir else obtener_ruta_raiz()
+    ruta = os.path.join(base_cfg, "config.json")
+
     config_default = {
         "colores": {
-            "fondo_principal": "#F0F7F4", "blanco_tarjetas": "#FFFFFF", "morado_intenso": "#1B5E20", 
-            "violeta_brillante": "#2E7D32", "lavanda_medio": "#81C784", "lila_claro": "#C8E6C9", 
-            "rosa_pastel": "#E8F5E9", "texto_principal": "#212121", "texto_secundario": "#546E7A", 
-            "exito": "#00897B", "peligro": "#E53935"
+            "fondo_principal": "#F0F6F1", "blanco_tarjetas": "#FFFFFF", "morado_intenso": "#1B5E20",
+            "violeta_brillante": "#2E7D32", "lavanda_medio": "#81C784", "lila_claro": "#C8E6C9",
+            "rosa_pastel": "#E8F5E9", "texto_principal": "#212121", "texto_secundario": "#546E7A",
+            "exito": "#00897B", "peligro": "#E53935",
         }
     }
-    
+
     if os.path.exists(ruta):
         try:
-            with open(ruta, "r") as archivo:
+            with open(ruta, "r", encoding="utf-8") as archivo:
                 config = json.load(archivo)
-                
             if config.get("colores", {}).get("morado_intenso") == "#4A148C":
                 config["colores"] = config_default["colores"]
-                with open(ruta, "w") as f: json.dump(config, f, indent=4)
-                    
-            if "colores" not in config: config["colores"] = config_default["colores"]
+                with open(ruta, "w", encoding="utf-8") as f:
+                    json.dump(config, f, indent=4)
+            if "colores" not in config:
+                config["colores"] = config_default["colores"]
             return config
-        except: return config_default
-    else: return config_default
+        except Exception:
+            return config_default
+    return config_default
+
 
 config = cargar_configuracion()
 colores = config["colores"]
 ctk.set_appearance_mode("light")
+
+
+def _oscurecer(hex_color, factor=0.84):
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return f"#{int(r * factor):02x}{int(g * factor):02x}{int(b * factor):02x}"
+
 
 class DashboardEtiquetas(ctk.CTk):
     def __init__(self):
@@ -98,12 +114,12 @@ class DashboardEtiquetas(ctk.CTk):
                     area_windows = True
             except Exception:
                 pass
-        margen_x = int(24 * escala)
-        margen_y = int((56 if area_windows else 100) * escala)
-        ancho = max(950, min(1600, int((ancho_real - margen_x) / escala)))
-        alto = max(650, min(960, int((alto_real - margen_y) / escala)))
+        margen_x = int(20 * escala)
+        margen_y = int((48 if area_windows else 80) * escala)
+        ancho = max(950, min(1680, int((ancho_real - margen_x) / escala)))
+        alto = max(650, min(980, int((alto_real - margen_y) / escala)))
         x = izq + max(0, (ancho_real - int(ancho * escala)) // 2)
-        y = arriba + max(0, (alto_real - int(alto * escala) - int(40 * escala)) // 2)
+        y = arriba + max(0, (alto_real - int(alto * escala) - int(32 * escala)) // 2)
         self.geometry(f"{ancho}x{alto}+{x}+{y}")
         self.configure(fg_color=colores["fondo_principal"])
         self.minsize(950, 650)
@@ -113,16 +129,22 @@ class DashboardEtiquetas(ctk.CTk):
 
         self.barra_regreso = ctk.CTkFrame(self, corner_radius=0, fg_color=colores["violeta_brillante"], height=46)
         self.barra_regreso.grid_columnconfigure(2, weight=1)
-        self.btn_inicio = ctk.CTkButton(self.barra_regreso, text="← Inicio", width=120, height=32, corner_radius=10,
-                                        fg_color="#FFFFFF", hover_color=colores["lila_claro"],
-                                        text_color=colores["morado_intenso"],
-                                        font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"),
-                                        command=lambda: self.mostrar_vista("Inicio"))
+        self.btn_inicio = ctk.CTkButton(
+            self.barra_regreso, text="← Inicio", width=120, height=32, corner_radius=10,
+            fg_color="#FFFFFF", hover_color=colores["lila_claro"],
+            text_color=colores["morado_intenso"],
+            font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"),
+            command=lambda: self.mostrar_vista("Inicio"),
+        )
         self.btn_inicio.grid(row=0, column=0, padx=(16, 14), pady=5)
-        ctk.CTkLabel(self.barra_regreso, text="LA RAYA", text_color="#FFFFFF",
-                     font=ctk.CTkFont(family="Segoe UI", size=18, weight="bold")).grid(row=0, column=1, sticky="w")
-        self.lbl_seccion = ctk.CTkLabel(self.barra_regreso, text="", text_color="#FFFFFF",
-                                        font=ctk.CTkFont(family="Segoe UI", size=14))
+        ctk.CTkLabel(
+            self.barra_regreso, text="LA RAYA", text_color="#FFFFFF",
+            font=ctk.CTkFont(family="Segoe UI", size=18, weight="bold"),
+        ).grid(row=0, column=1, sticky="w")
+        self.lbl_seccion = ctk.CTkLabel(
+            self.barra_regreso, text="", text_color="#FFFFFF",
+            font=ctk.CTkFont(family="Segoe UI", size=14),
+        )
         self.lbl_seccion.grid(row=0, column=2, sticky="e", padx=20)
 
         self.contenedor_vistas = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
@@ -148,9 +170,21 @@ class DashboardEtiquetas(ctk.CTk):
         self.vista_personalizada = VistaPersonalizada(self.contenedor_vistas, colores)
         self.vista_ajustes = VistaAjustes(self.contenedor_vistas, colores)
         self.vista_ofertas = VistaOfertas(self.contenedor_vistas, colores, self)
+        self.vista_mermas = VistaMovimientos(
+            self.contenedor_vistas, colores,
+            tipo="MERMA",
+            titulo="Mermas",
+            subtitulo="Registra productos dañados, caducados o rotos. Los registros no se borran ni se editan.",
+        )
+        self.vista_uso_interno = VistaMovimientos(
+            self.contenedor_vistas, colores,
+            tipo="USO_INTERNO",
+            titulo="Uso interno",
+            subtitulo="Registra productos tomados para uso de la tienda o bodega. Los registros no se borran ni se editan.",
+        )
+        self.vista_asistencia = VistaAsistencia(self.contenedor_vistas, colores)
 
     def al_cerrar(self):
-        # Cierra el navegador integrado de Ofertas antes de salir.
         try:
             self.vista_ofertas.cerrar()
         except Exception:
@@ -166,6 +200,9 @@ class DashboardEtiquetas(ctk.CTk):
             "Personalizada": self.vista_personalizada,
             "Ajustes": self.vista_ajustes,
             "Ofertas": self.vista_ofertas,
+            "Mermas": self.vista_mermas,
+            "Uso interno": self.vista_uso_interno,
+            "Asistencia": self.vista_asistencia,
         }
         for vista in vistas.values():
             vista.grid_forget()
@@ -184,278 +221,294 @@ class DashboardEtiquetas(ctk.CTk):
         self.barra_regreso.grid(row=0, column=0, sticky="ew")
         if nombre_vista == "Historial":
             self.vista_historial.cargar_historial()
+        elif nombre_vista == "Mermas":
+            self.vista_mermas.refrescar()
+        elif nombre_vista == "Uso interno":
+            self.vista_uso_interno.refrescar()
+        elif nombre_vista == "Asistencia":
+            self.vista_asistencia.refrescar()
         vistas[nombre_vista].grid(row=0, column=0, padx=16, pady=10, sticky="nsew")
         if nombre_vista == "Ofertas":
             self.vista_ofertas.mostrar()
 
-    def _icono_tablero(self, tipo, color):
-        """Iconos sencillos dibujados dentro de un círculo blanco."""
-        n = 144
+    # ------------------------------------------------- iconos redondos v2
+    def _icono_redondo(self, tipo, color_hex, tam=132):
+        """Círculo de color con icono blanco (versión 2 aprobada)."""
+        n = 288
         im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.ellipse((2, 2, n - 3, n - 3), fill="white")
-        w = 8
+        d.ellipse((6, 6, n - 7, n - 7), fill=color_hex)
+        w = 14
+        W = "#FFFFFF"
         if tipo == "impresora":
-            d.rectangle((48, 32, 96, 62), outline=color, width=w)
-            d.rounded_rectangle((32, 60, 112, 96), radius=9, fill=color)
-            d.rectangle((48, 88, 96, 114), fill="white", outline=color, width=w)
-            d.line((60, 101, 84, 101), fill=color, width=5)
+            d.rectangle((96, 66, 192, 122), outline=W, width=w)
+            d.rounded_rectangle((66, 118, 222, 186), radius=18, fill=W)
+            d.rectangle((96, 168, 192, 222), fill=color_hex, outline=W, width=w)
+            d.line((116, 196, 172, 196), fill=W, width=10)
         elif tipo == "bascula":
-            d.line((72, 34, 72, 108), fill=color, width=w)
-            d.line((34, 48, 110, 48), fill=color, width=w)
-            d.line((50, 110, 94, 110), fill=color, width=w)
-            for x in (42, 102):
-                d.line((x, 48, x - 18, 82), fill=color, width=5)
-                d.line((x, 48, x + 18, 82), fill=color, width=5)
-                d.pieslice((x - 20, 62, x + 20, 102), 0, 180, fill=color)
+            d.line((144, 68, 144, 214), fill=W, width=w)
+            d.line((70, 96, 218, 96), fill=W, width=w)
+            d.line((100, 216, 188, 216), fill=W, width=w)
+            for cx in (86, 202):
+                d.line((cx, 96, cx - 32, 160), fill=W, width=9)
+                d.line((cx, 96, cx + 32, 160), fill=W, width=9)
+                d.pieslice((cx - 36, 124, cx + 36, 196), 0, 180, fill=W)
         elif tipo == "oferta":
-            d.polygon([(34, 36), (76, 36), (112, 72), (72, 112), (34, 76)], outline=color, width=w)
-            d.ellipse((49, 49, 63, 63), fill=color)
+            d.polygon([(70, 74), (150, 74), (220, 144), (144, 220), (70, 146)], outline=W, width=w)
+            d.ellipse((100, 100, 126, 126), fill=W)
         elif tipo == "merma":
-            d.line((40, 48, 104, 48), fill=color, width=w)
-            d.line((60, 36, 84, 36), fill=color, width=w)
-            d.polygon([(46, 52), (98, 52), (92, 110), (52, 110)], outline=color, width=w)
+            d.line((82, 98, 206, 98), fill=W, width=w)
+            d.line((120, 74, 168, 74), fill=W, width=w)
+            d.polygon([(94, 104), (194, 104), (182, 216), (106, 216)], outline=W, width=w)
+            d.line((126, 130, 130, 192), fill=W, width=10)
+            d.line((162, 130, 158, 192), fill=W, width=10)
         elif tipo == "interno":
-            d.polygon([(32, 52), (72, 32), (112, 52), (112, 94), (72, 114), (32, 94)], outline=color, width=w)
-            d.line((32, 52, 72, 72, 112, 52), fill=color, width=6)
-            d.line((72, 72, 72, 114), fill=color, width=6)
+            d.polygon([(68, 106), (144, 66), (220, 106), (220, 184), (144, 224), (68, 184)], outline=W, width=w)
+            d.line((68, 106, 144, 146, 220, 106), fill=W, width=12)
+            d.line((144, 146, 144, 224), fill=W, width=12)
         elif tipo == "asistencia":
-            d.ellipse((36, 36, 108, 108), outline=color, width=w)
-            d.line((72, 52, 72, 74, 90, 84), fill=color, width=w)
-        return ctk.CTkImage(light_image=im, dark_image=im, size=(48, 48))
+            d.ellipse((74, 74, 214, 214), outline=W, width=w)
+            d.line((144, 104, 144, 148, 180, 168), fill=W, width=w)
+        return im.resize((tam, tam), Image.LANCZOS)
 
+    # ------------------------------------------------- vista Inicio v2
     def generar_vista_inicio(self):
-        frame = ctk.CTkFrame(self.contenedor_vistas, corner_radius=0, fg_color=colores["fondo_principal"])
+        frame = ctk.CTkFrame(self.contenedor_vistas, fg_color=colores["fondo_principal"], corner_radius=0)
         frame.grid_columnconfigure(0, weight=1)
         frame.grid_rowconfigure(2, weight=1)
 
-        barra = ctk.CTkFrame(frame, corner_radius=0, fg_color=colores["violeta_brillante"], height=68)
+        # 1. Barra verde superior (impresora + versión aquí)
+        barra = ctk.CTkFrame(frame, fg_color=colores["violeta_brillante"], corner_radius=0, height=54)
         barra.grid(row=0, column=0, sticky="ew")
         barra.grid_columnconfigure(2, weight=1)
-        self.lbl_titulo = ctk.CTkLabel(barra, text="LA RAYA", text_color="#FFFFFF",
-                                       font=ctk.CTkFont(family="Segoe UI", size=28, weight="bold"))
-        self.lbl_titulo.grid(row=0, column=0, padx=(32, 28), pady=14)
-        ctk.CTkLabel(barra, text="¿Qué quieres hacer?", text_color="#FFFFFF",
-                     font=ctk.CTkFont(family="Segoe UI", size=17)).grid(row=0, column=1, sticky="w")
-        self.lbl_imp_activa = ctk.CTkLabel(barra, text="Impresora: Cargando...", text_color="#FFFFFF",
-                                           font=ctk.CTkFont(family="Segoe UI", size=14))
-        self.lbl_imp_activa.grid(row=0, column=3, sticky="e", padx=(10, 6))
-        ctk.CTkLabel(barra, text=f"·  v{VERSION}", text_color="#FFFFFF",
-                     font=ctk.CTkFont(family="Segoe UI", size=14)).grid(row=0, column=4, padx=(0, 32))
+        ctk.CTkLabel(
+            barra, text="LA RAYA", text_color="#FFFFFF",
+            font=ctk.CTkFont(family="Segoe UI", size=24, weight="bold"),
+        ).grid(row=0, column=0, padx=(24, 14), pady=10, sticky="w")
+        ctk.CTkLabel(
+            barra, text="¿Qué quieres hacer?", text_color="#E8F5E9",
+            font=ctk.CTkFont(family="Segoe UI", size=15),
+        ).grid(row=0, column=1, pady=10, sticky="w")
+        self.lbl_barra_der = ctk.CTkLabel(
+            barra, text=f"Impresora: No configurada  ·  v{VERSION}", text_color="#FFFFFF",
+            font=ctk.CTkFont(family="Segoe UI", size=13),
+        )
+        self.lbl_barra_der.grid(row=0, column=2, padx=(10, 24), pady=10, sticky="e")
 
-        self.card_banner = ctk.CTkFrame(frame, corner_radius=14, fg_color="#FFFFFF")
-        self.card_banner.grid(row=1, column=0, padx=32, pady=(14, 0), sticky="ew")
+        # 2. Banner arriba a todo lo ancho
+        self.card_banner = ctk.CTkFrame(
+            frame, corner_radius=16, fg_color=colores["blanco_tarjetas"], height=78,
+        )
+        self.card_banner.grid(row=1, column=0, padx=24, pady=(12, 10), sticky="ew")
+        self.card_banner.grid_propagate(False)
         self.card_banner.grid_columnconfigure(0, weight=1)
-        self.lbl_banner = ctk.CTkLabel(self.card_banner, text="", height=1)
-        self.lbl_banner.grid(row=0, column=0, pady=4)
+        self.card_banner.grid_rowconfigure(0, weight=1)
+        self.lbl_banner = ctk.CTkLabel(self.card_banner, text="")
+        self.lbl_banner.grid(row=0, column=0, padx=10, pady=4)
         self._banner_img = None
         self._banner_tam = None
 
-        tablero = ctk.CTkFrame(frame, corner_radius=0, fg_color="transparent")
-        tablero.grid(row=2, column=0, padx=23, pady=12, sticky="nsew")
-        tablero.grid_columnconfigure((0, 1, 2), weight=1, uniform="tablero")
-        tablero.grid_rowconfigure((0, 1), weight=1, uniform="tablero")
+        # 3. Cuerpo principal: izquierda 6 botones redondos (3x2), derecha 4 recuadros + menos cero
+        cuerpo = ctk.CTkFrame(frame, fg_color="transparent")
+        cuerpo.grid(row=2, column=0, padx=24, pady=(0, 8), sticky="nsew")
+        cuerpo.grid_columnconfigure(0, weight=58, uniform="col")
+        cuerpo.grid_columnconfigure(1, weight=42, uniform="col")
+        cuerpo.grid_rowconfigure(0, weight=1)
 
-        opciones = [
-            ("Imprimir etiquetas", "Normal, oferta o promo", "Impresión", "#1B5E20", "#144A19", "impresora"),
-            ("Kileados", "Venta por peso", "Kileados", "#2E7D32", "#246628", "bascula"),
-            ("Ofertas", "Página de ofertas", "Ofertas", "#D17A0B", "#B56808", "oferta"),
-            ("Mermas", "Próximamente", None, "#C9A3A2", None, "merma"),
-            ("Uso interno", "Próximamente", None, "#B7A4C0", None, "interno"),
-            ("Asistencia", "Próximamente", None, "#9FB3C4", None, "asistencia"),
+        # ---- Izquierda: 6 botones redondos sin cuadro detrás ----
+        izq = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        izq.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        for col in range(3):
+            izq.grid_columnconfigure(col, weight=1, uniform="btn")
+        for fil in range(2):
+            izq.grid_rowconfigure(fil, weight=1, uniform="btnr")
+
+        self._botones_inicio = []
+        especs = [
+            ("Imprimir etiquetas", "etiquetas", "impresora", "#1B5E20", "Impresión"),
+            ("Kileados", "venta por peso", "bascula", "#2E7D32", "Kileados"),
+            ("Ofertas", "página", "oferta", "#D67B0C", "Ofertas"),
+            ("Mermas", "dañados o caducados", "merma", "#C62828", "Mermas"),
+            ("Uso interno", "consumo tienda", "interno", "#6A1B9A", "Uso interno"),
+            ("Asistencia", "checador y RRHH", "asistencia", "#1565C0", "Asistencia"),
         ]
-        self.tarjetas_tablero = {}
-        self._textos_tablero = []
-        for i, (titulo, desc, destino, color, hover, icono) in enumerate(opciones):
-            activo = destino is not None
-            tarjeta = ctk.CTkFrame(tablero, corner_radius=18, fg_color=color, width=100, height=100)
-            tarjeta.grid(row=i // 3, column=i % 3, padx=9, pady=7, sticky="nsew")
-            tarjeta.grid_propagate(False)
-            tarjeta.grid_columnconfigure(0, weight=1)
-            tarjeta.grid_rowconfigure((0, 4), weight=1)
+        for idx, (titulo, sub, tipo_ic, color_hex, destino) in enumerate(especs):
+            celda = ctk.CTkFrame(izq, fg_color="transparent")
+            celda.grid(row=idx // 3, column=idx % 3, sticky="nsew", padx=6, pady=4)
+            celda.grid_columnconfigure(0, weight=1)
+            celda.grid_rowconfigure(0, weight=1)
 
-            lbl_icono = ctk.CTkLabel(tarjeta, text="", image=self._icono_tablero(icono, color), height=48)
-            lbl_icono.grid(row=1, column=0, sticky="w", padx=24, pady=(8, 6))
-            f_titulo = ctk.CTkFont(family="Segoe UI", size=24, weight="bold")
-            f_desc = ctk.CTkFont(family="Segoe UI", size=14)
-            lbl_titulo = ctk.CTkLabel(tarjeta, text=titulo, anchor="w", height=34,
-                                      text_color="#FFFFFF" if activo else "#4A4A4A", font=f_titulo)
-            lbl_titulo.grid(row=2, column=0, sticky="ew", padx=24)
-            lbl_desc = ctk.CTkLabel(tarjeta, text=desc, anchor="w", height=22,
-                                    text_color="#FFFFFF" if activo else "#4A4A4A", font=f_desc)
-            lbl_desc.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 8))
-            self._textos_tablero.extend([(f_titulo, 24, 32), (f_desc, 14, 18), (lbl_icono, 48, 64)])
+            interior = ctk.CTkFrame(celda, fg_color="transparent")
+            interior.grid(row=0, column=0)
 
-            tarjeta.habilitado = activo
-            self.tarjetas_tablero[titulo] = tarjeta
-            if activo:
-                def abrir(_e=None, v=destino):
-                    self.mostrar_vista(v)
+            im_n = self._icono_redondo(tipo_ic, color_hex, tam=128)
+            im_h = self._icono_redondo(tipo_ic, _oscurecer(color_hex), tam=128)
+            ctk_n = ctk.CTkImage(light_image=im_n, size=(128, 128))
+            ctk_h = ctk.CTkImage(light_image=im_h, size=(128, 128))
 
-                def entrar(_e=None, t=tarjeta, h=hover):
-                    t.configure(fg_color=h)
+            lbl_ic = ctk.CTkLabel(interior, image=ctk_n, text="", cursor="hand2")
+            lbl_ic.pack(pady=(0, 6))
+            lbl_t = ctk.CTkLabel(
+                interior, text=titulo, text_color="#1B3B2B",
+                font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"), cursor="hand2",
+            )
+            lbl_t.pack()
+            lbl_s = ctk.CTkLabel(
+                interior, text=sub, text_color=colores["texto_secundario"],
+                font=ctk.CTkFont(family="Segoe UI", size=12), cursor="hand2",
+            )
+            lbl_s.pack()
 
-                def salir(_e=None, t=tarjeta, c=color):
-                    def revisar():
-                        try:
-                            x, y = t.winfo_pointerxy()
-                            dentro = (t.winfo_rootx() <= x < t.winfo_rootx() + t.winfo_width()
-                                      and t.winfo_rooty() <= y < t.winfo_rooty() + t.winfo_height())
-                            t.configure(fg_color=t._color_hover if dentro else c)
-                        except Exception:
-                            pass
-                    t.after_idle(revisar)
+            def _bind(lbls, c_n, c_h, dest):
+                for w in lbls:
+                    w.bind("<Button-1>", lambda _e, d=dest: self.mostrar_vista(d))
+                    w.bind("<Enter>", lambda _e, li=lbls[0], ih=c_h: li.configure(image=ih))
+                    w.bind("<Leave>", lambda _e, li=lbls[0], in_=c_n: li.configure(image=in_))
 
-                tarjeta._color_hover = hover
-                for elemento in (tarjeta, lbl_icono, lbl_titulo, lbl_desc):
-                    elemento.bind("<Button-1>", abrir)
-                    elemento.bind("<Enter>", entrar)
-                    elemento.bind("<Leave>", salir)
-                    try:
-                        elemento.configure(cursor="hand2")
-                    except Exception:
-                        pass
+            _bind((lbl_ic, lbl_t, lbl_s), ctk_n, ctk_h, destino)
+            self._botones_inicio.append((lbl_ic, tipo_ic, color_hex, lbl_t, lbl_s, ctk_n, ctk_h))
 
-        pie = ctk.CTkFrame(frame, corner_radius=16, fg_color=colores["blanco_tarjetas"])
-        pie.grid(row=3, column=0, padx=32, pady=(0, 0), sticky="ew")
-        pie.grid_columnconfigure(0, weight=1)
-        enlaces = ctk.CTkFrame(pie, fg_color="transparent")
-        enlaces.grid(row=0, column=0, sticky="w", padx=(12, 0), pady=8)
+        # ---- Derecha: 4 recuadros de información + PRODUCTOS EN MENOS CERO ----
+        der = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        der.grid(row=0, column=1, sticky="nsew")
+        der.grid_columnconfigure(0, weight=1)
+        der.grid_rowconfigure(1, weight=1)
 
-        def separador(col):
-            ctk.CTkLabel(enlaces, text="•", width=12, text_color=colores["texto_secundario"],
-                         font=ctk.CTkFont(family="Segoe UI", size=14)).grid(row=0, column=col, padx=2)
+        info_grid = ctk.CTkFrame(der, fg_color="transparent")
+        info_grid.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        info_grid.grid_columnconfigure((0, 1), weight=1, uniform="inf")
 
-        self.enlaces_inicio = {}
-        for i, texto in enumerate(("Historial", "Personalizada", "Ajustes")):
-            b = ctk.CTkButton(enlaces, text=texto, width=20, height=30, corner_radius=8,
-                              fg_color="transparent", hover_color=colores["rosa_pastel"],
-                              text_color=colores["morado_intenso"],
-                              font=ctk.CTkFont(family="Segoe UI", size=14),
-                              command=lambda t=texto: self.mostrar_vista(t))
-            medida = ctk.CTkFont(family="Segoe UI", size=14).measure(texto)
-            b.configure(width=medida + 18)
-            b.grid(row=0, column=i * 2)
-            separador(i * 2 + 1)
-            self.enlaces_inicio[texto] = b
+        def _card_info(r, c, titulo, valor_ini, color_val, suave):
+            bg = "#DAEEDE" if suave else colores["blanco_tarjetas"]
+            card = ctk.CTkFrame(info_grid, corner_radius=14, fg_color=bg, border_width=1, border_color="#DCE6DE")
+            card.grid(row=r, column=c, sticky="nsew", padx=(0 if c == 0 else 5, 5 if c == 0 else 0), pady=(0 if r == 0 else 5, 5 if r == 0 else 0))
+            ctk.CTkLabel(
+                card, text=titulo, text_color=colores["texto_secundario"],
+                font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"), anchor="w",
+            ).pack(anchor="w", padx=14, pady=(10, 2))
+            lbl_v = ctk.CTkLabel(
+                card, text=valor_ini, text_color=color_val,
+                font=ctk.CTkFont(family="Segoe UI", size=20, weight="bold"), anchor="w",
+            )
+            lbl_v.pack(anchor="w", padx=14, pady=(0, 10))
+            return lbl_v
 
-        self.btn_actualizar = ctk.CTkButton(
-            enlaces, text="Buscar actualización", width=150, height=30, corner_radius=8,
-            fg_color="transparent", hover_color=colores["rosa_pastel"],
-            text_color=colores["morado_intenso"], anchor="w",
-            font=ctk.CTkFont(family="Segoe UI", size=14),
-            command=lambda: actualizador.buscar(self, colores, self.btn_actualizar))
-        self.btn_actualizar.ancho_automatico = True
-        actualizador._poner_texto(self.btn_actualizar, "Buscar actualización")
-        self.btn_actualizar.grid(row=0, column=6)
-        self.enlaces_inicio["Buscar actualización"] = self.btn_actualizar
+        self.lbl_m1 = _card_info(0, 0, "Base de Datos", "Conectada", "#00806E", False)
+        self.lbl_m2 = _card_info(0, 1, "Precios Cambiados", "0", "#1E462D", True)
+        self.lbl_m3 = _card_info(1, 0, "Productos Nuevos", "0", "#1E462D", False)
+        self.lbl_m4 = _card_info(1, 1, "Última Actualización", "Nunca", "#1E462D", True)
 
-        self.btn_negativos = ctk.CTkButton(
-            pie, text="Productos en negativo: 0", width=20, height=30, corner_radius=8,
-            fg_color="transparent", hover_color="#FFEBEE", text_color="#D32F2F",
-            font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
-            command=self.mostrar_negativos)
-        self.btn_negativos.grid(row=0, column=1, sticky="e", padx=(6, 12), pady=8)
-        self._negativos = []
-        self._negativos_error = False
-        self._ventana_negativos = None
+        # Lista PRODUCTOS EN MENOS CERO
+        card_neg = ctk.CTkFrame(der, corner_radius=14, fg_color=colores["blanco_tarjetas"], border_width=1, border_color="#DCE6DE")
+        card_neg.grid(row=1, column=0, sticky="nsew")
+        card_neg.grid_columnconfigure(0, weight=1)
+        card_neg.grid_rowconfigure(1, weight=1)
 
-        # Mismo acceso discreto de siempre; sigue pidiendo la contraseña.
-        admin.agregar_enlace(frame, self, row=4, column=0, sticky="sw", padx=44, pady=(2, 6))
+        ctk.CTkLabel(
+            card_neg, text="⚠ PRODUCTOS EN MENOS CERO",
+            text_color="#D23232",
+            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"), anchor="w",
+        ).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 6))
 
-        self._modo_grande = None
-        self._banner_alto = None
+        self.scroll_negativos = ctk.CTkScrollableFrame(card_neg, fg_color="transparent")
+        self.scroll_negativos.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 10))
+
+        # 4. Barra blanca inferior con enlaces + acceso secreto Administrador
+        pie_wrap = ctk.CTkFrame(frame, fg_color="transparent")
+        pie_wrap.grid(row=3, column=0, padx=24, pady=(0, 8), sticky="ew")
+        pie_wrap.grid_columnconfigure(0, weight=1)
+
+        enlaces = ctk.CTkFrame(pie_wrap, corner_radius=12, fg_color=colores["blanco_tarjetas"], height=40)
+        enlaces.grid(row=0, column=0, sticky="ew")
+        enlaces.grid_propagate(False)
+
+        items_pie = [
+            ("Historial", lambda: self.mostrar_vista("Historial")),
+            ("Personalizada", lambda: self.mostrar_vista("Personalizada")),
+            ("Ajustes", lambda: self.mostrar_vista("Ajustes")),
+            ("Buscar actualización", lambda: actualizador.buscar(self, colores, self.btn_actualizar)),
+        ]
+        for idx, (txt, cmd) in enumerate(items_pie):
+            if idx > 0:
+                ctk.CTkLabel(
+                    enlaces, text="·", text_color="#90A4AE",
+                    font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"),
+                ).pack(side="left", padx=6)
+            if txt == "Buscar actualización":
+                self.btn_actualizar = ctk.CTkButton(
+                    enlaces, text=txt, width=150, height=30, corner_radius=8,
+                    fg_color="transparent", hover_color=colores["rosa_pastel"],
+                    text_color=colores["violeta_brillante"], anchor="w", cursor="hand2",
+                    font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"), command=cmd)
+                self.btn_actualizar.ancho_automatico = True
+                actualizador._poner_texto(self.btn_actualizar, txt)
+                self.btn_actualizar.pack(side="left", padx=6, pady=5)
+                continue
+            lbl = ctk.CTkLabel(
+                enlaces, text=txt, text_color=colores["violeta_brillante"],
+                font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"), cursor="hand2",
+            )
+            lbl.pack(side="left", padx=(18 if idx == 0 else 6, 6), pady=8)
+            lbl.bind("<Button-1>", lambda _e, fn=cmd: fn())
+            lbl.bind("<Enter>", lambda _e, w=lbl: w.configure(text_color=colores["morado_intenso"]))
+            lbl.bind("<Leave>", lambda _e, w=lbl: w.configure(text_color=colores["violeta_brillante"]))
+
+        admin.agregar_enlace(pie_wrap, self, row=1, column=0, sticky="w", padx=6, pady=(3, 0))
+
         self.after(4000, lambda: actualizador.buscar(self, colores, self.btn_actualizar, silencioso=True))
-        frame.bind("<Configure>", self._acomodar_inicio)
+
+        self._tam_icono_actual = 128
+        self._trabajo_ajuste = None
+        frame.bind("<Configure>", self._programar_ajuste_inicio)
         return frame
 
-    def _acomodar_inicio(self, event=None):
+    def _programar_ajuste_inicio(self, _evento=None):
+        if self._trabajo_ajuste:
+            self.after_cancel(self._trabajo_ajuste)
+        self._trabajo_ajuste = self.after(90, self._acomodar_inicio)
+
+    def _acomodar_inicio(self):
+        self._trabajo_ajuste = None
         escala = self._get_window_scaling() or 1
-        ancho = int(self.winfo_width() / escala)
-        alto = int(self.winfo_height() / escala)
-        if ancho < 100 or alto < 100:
+        ancho = self.vista_inicio.winfo_width() / escala
+        alto = self.vista_inicio.winfo_height() / escala
+        if ancho < 200:
             return
-        grande = ancho >= 1500 and alto >= 850
-        if grande != self._modo_grande:
-            self._modo_grande = grande
-            for obj, normal, maximo in self._textos_tablero:
-                valor = maximo if grande else normal
-                if isinstance(obj, ctk.CTkFont):
-                    obj.configure(size=valor)
-                else:
-                    obj.cget("image").configure(size=(valor, valor))
-                    obj.configure(height=valor)
-        alto_banner = 108 if alto >= 850 else (70 if alto >= 720 else 54)
+
+        # Banner responsivo
+        alto_ban = 92 if alto >= 860 else 76
+        self.card_banner.configure(height=alto_ban)
         if self._banner_img is not None:
-            bw, bh = self._banner_img.size
-            factor = min(alto_banner / bh, max(100, ancho - 100) / bw)
-            tam = (max(1, int(bw * factor)), max(1, int(bh * factor)))
-            if tam != self._banner_tam:
-                self._banner_tam = tam
-                imagen = ctk.CTkImage(light_image=self._banner_img, dark_image=self._banner_img, size=tam)
-                self.lbl_banner.configure(image=imagen, text="")
-                self._banner_ctk = imagen
+            an_max = max(320, int(ancho - 80))
+            al_max = alto_ban - 10
+            orig_w, orig_h = self._banner_img.size
+            prop = min(an_max / orig_w, al_max / orig_h)
+            nuevo = (max(1, int(orig_w * prop)), max(1, int(orig_h * prop)))
+            if nuevo != self._banner_tam:
+                self._banner_tam = nuevo
+                self.lbl_banner.configure(image=ctk.CTkImage(light_image=self._banner_img, size=nuevo), text="")
 
-    def _poner_aviso_negativos(self, texto, color):
-        fuente = ctk.CTkFont(family="Segoe UI", size=14, weight="bold")
-        self.btn_negativos.configure(text=texto, text_color=color, width=fuente.measure(texto) + 20)
-
-    def mostrar_negativos(self):
-        if self._ventana_negativos is not None and self._ventana_negativos.winfo_exists():
-            self._ventana_negativos.lift()
-            self._ventana_negativos.focus_force()
-            return
-        win = ctk.CTkToplevel(self)
-        self._ventana_negativos = win
-        win.title("Productos en negativo")
-        win.geometry("560x520")
-        win.configure(fg_color=colores["blanco_tarjetas"])
-        win.transient(self)
-        titulo = ("No se pudo leer la base de datos" if self._negativos_error
-                  else f"Productos en negativo: {len(self._negativos)}")
-        ctk.CTkLabel(win, text=titulo, text_color="#D32F2F",
-                     font=ctk.CTkFont(family="Segoe UI", size=20, weight="bold")).pack(anchor="w", padx=24, pady=(20, 12))
-        ctk.CTkButton(win, text="Cerrar", width=120, height=36, fg_color=colores["violeta_brillante"],
-                      hover_color=colores["morado_intenso"], command=win.destroy).pack(side="bottom", pady=(8, 18))
-
-        # Tabla sencilla: abre rápido aunque haya cientos de productos.
-        from tkinter import ttk
-        cuerpo = ctk.CTkFrame(win, fg_color="#FFFFFF")
-        cuerpo.pack(fill="both", expand=True, padx=20, pady=(0, 4))
-        if self._negativos:
-            tabla = ttk.Treeview(cuerpo, columns=("nombre", "codigo", "existencia"), show="headings", selectmode="browse")
-            for col, texto, ancho, ancla in (
-                ("nombre", "Producto", 310, "w"),
-                ("codigo", "Código", 100, "center"),
-                ("existencia", "Existencia", 90, "center"),
-            ):
-                tabla.heading(col, text=texto)
-                tabla.column(col, width=ancho, minwidth=60, anchor=ancla)
-            estilo = ttk.Style(win)
-            estilo.configure("Treeview", font=("Segoe UI", 11), rowheight=28)
-            estilo.configure("Treeview.Heading", font=("Segoe UI", 11, "bold"))
-            barra = ctk.CTkScrollbar(cuerpo, command=tabla.yview)
-            tabla.configure(yscrollcommand=barra.set)
-            barra.pack(side="right", fill="y")
-            tabla.pack(side="left", fill="both", expand=True)
-            for nombre, exis, codigo in self._negativos:
-                cantidad = int(exis) if float(exis).is_integer() else exis
-                tabla.insert("", "end", values=(nombre, codigo, cantidad))
-        else:
-            texto = ("Revisa que la base de datos esté disponible." if self._negativos_error
-                     else "¡Todo en orden! No hay productos en existencia negativa.")
-            ctk.CTkLabel(cuerpo, text=texto, text_color=colores["texto_principal"]).pack(padx=20, pady=30)
-        win.bind("<Escape>", lambda e: win.destroy())
-        win.after(100, win.lift)
+        # Tamaño de círculos según resolución (1366x768 vs 1920x1080)
+        tam_ic = 152 if (ancho >= 1500 and alto >= 840) else 124
+        if tam_ic != self._tam_icono_actual:
+            self._tam_icono_actual = tam_ic
+            tam_tit = 18 if tam_ic >= 150 else 15
+            for idx, (lbl_ic, tipo_ic, color_hex, lbl_t, lbl_s, _cn, _ch) in enumerate(self._botones_inicio):
+                cn = ctk.CTkImage(light_image=self._icono_redondo(tipo_ic, color_hex, tam_ic), size=(tam_ic, tam_ic))
+                ch = ctk.CTkImage(light_image=self._icono_redondo(tipo_ic, _oscurecer(color_hex), tam_ic), size=(tam_ic, tam_ic))
+                lbl_ic.configure(image=cn)
+                lbl_t.configure(font=ctk.CTkFont(family="Segoe UI", size=tam_tit, weight="bold"))
+                for w in (lbl_ic, lbl_t, lbl_s):
+                    w.bind("<Enter>", lambda _e, li=lbl_ic, ih=ch: li.configure(image=ih))
+                    w.bind("<Leave>", lambda _e, li=lbl_ic, in_=cn: li.configure(image=in_))
+                self._botones_inicio[idx] = (lbl_ic, tipo_ic, color_hex, lbl_t, lbl_s, cn, ch)
 
     def actualizar_dashboard_inicio(self):
-        # Banner: primero junto al programa (por si una sucursal lo personaliza),
-        # si no, el que viene incluido dentro del programa (_internal\banner.png).
         carpetas = [obtener_ruta_raiz()]
-        interna = getattr(sys, "_MEIPASS", None)
-        if interna and os.path.abspath(interna) != os.path.abspath(carpetas[0]):
-            carpetas.append(interna)
-        ruta_img = ""
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass and meipass not in carpetas:
+            carpetas.append(meipass)
+        ruta_img = None
         for carpeta in carpetas:
             for nombre in ("banner.png", "banner.jpg"):
                 candidata = os.path.join(carpeta, nombre)
@@ -482,23 +535,70 @@ class DashboardEtiquetas(ctk.CTk):
             self.card_banner.grid_remove()
 
         impresora = str(cargar_configuracion().get("impresora_activa", "No configurada"))
-        if len(impresora) > 42:
-            impresora = impresora[:39] + "..."
-        self.lbl_imp_activa.configure(text=f"Impresora: {impresora}")
+        if len(impresora) > 36:
+            impresora = impresora[:33] + "..."
+        self.lbl_barra_der.configure(text=f"Impresora: {impresora}  ·  v{VERSION}")
+
+        for w in self.scroll_negativos.winfo_children():
+            w.destroy()
 
         conn = None
         try:
             conn = obtener_conexion_db()
             c = conn.cursor()
-            c.execute("SELECT nombre, existencia, codigo FROM Productos WHERE existencia < 0 ORDER BY existencia ASC")
-            self._negativos = c.fetchall()
-            self._negativos_error = False
-            self._poner_aviso_negativos(f"Productos en negativo: {len(self._negativos)}",
-                                        "#D32F2F" if self._negativos else colores["exito"])
+            self.lbl_m1.configure(text="Conectada", text_color="#00806E")
+
+            hoy_str = datetime.now().strftime("%Y-%m-%d")
+            c.execute("SELECT COUNT(*) FROM Historial_Precios WHERE tipo_movimiento = 'CAMBIO PRECIO' AND fecha LIKE ?", (f"{hoy_str}%",))
+            self.lbl_m2.configure(text=str(c.fetchone()[0]))
+
+            c.execute("SELECT COUNT(*) FROM Historial_Precios WHERE tipo_movimiento = 'ALTA NUEVA' AND fecha LIKE ?", (f"{hoy_str}%",))
+            self.lbl_m3.configure(text=str(c.fetchone()[0]))
+
+            c.execute("SELECT MAX(fecha) FROM Historial_Precios")
+            u_fecha_str = c.fetchone()[0]
+            texto_sync = "Nunca"
+            if u_fecha_str:
+                try:
+                    u_fecha = datetime.strptime(u_fecha_str[:19], "%Y-%m-%d %H:%M:%S")
+                    dif = (datetime.now().date() - u_fecha.date()).days
+                    if dif == 0:
+                        texto_sync = f"Hoy {u_fecha.strftime('%I:%M %p').lstrip('0')}"
+                    elif dif == 1:
+                        texto_sync = "Ayer"
+                    elif dif == 2:
+                        texto_sync = "Antier"
+                    else:
+                        texto_sync = f"Hace {dif} días"
+                except Exception:
+                    pass
+            self.lbl_m4.configure(text=texto_sync)
+
+            c.execute("SELECT nombre, existencia FROM Productos WHERE existencia < 0 ORDER BY existencia ASC LIMIT 40")
+            negativos = c.fetchall()
+            if not negativos:
+                ctk.CTkLabel(
+                    self.scroll_negativos, text="¡Sin productos en menos cero!",
+                    text_color=colores["exito"], font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
+                ).pack(anchor="w", padx=8, pady=6)
+            else:
+                for nom, exis in negativos:
+                    ex_txt = int(exis) if float(exis).is_integer() else round(float(exis), 2)
+                    nom_corto = str(nom)
+                    if len(nom_corto) > 34:
+                        nom_corto = nom_corto[:31] + "..."
+                    ctk.CTkLabel(
+                        self.scroll_negativos, text=f"{nom_corto} [{ex_txt}]",
+                        text_color="#1E462D",
+                        font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
+                        anchor="w",
+                    ).pack(fill="x", padx=8, pady=3)
         except Exception:
-            self._negativos = []
-            self._negativos_error = True
-            self._poner_aviso_negativos("No se pudo leer la base de datos", "#D32F2F")
+            self.lbl_m1.configure(text="Sin conexión", text_color="#C62828")
+            ctk.CTkLabel(
+                self.scroll_negativos, text="No se pudo leer la base de datos.",
+                text_color="#C62828", font=ctk.CTkFont(family="Segoe UI", size=13),
+            ).pack(anchor="w", padx=8, pady=6)
         finally:
             if conn is not None:
                 conn.close()

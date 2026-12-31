@@ -48,10 +48,12 @@ NOMBRE_EXE = "SistemaEtiquetasLaRaya.exe"
 TITULO = "Actualización"
 
 # Archivos y carpetas del usuario que el actualizador no pisa nunca.
-ARCHIVOS_USUARIO = ["sistema_laraya.db*", "config.json", "config_ofertas.json",
+ARCHIVOS_USUARIO = ["sistema_laraya.db*", "movimientos_laraya.db*", "asistencia_laraya.db*",
+                    "clave_supervisor.dat", "config.json", "config_ofertas.json",
                     "ofertas_datos.json", "actualizacion.log"]
 CARPETAS_USUARIO = ["datos_navegador", "respaldos", "respaldos_actualizacion", "pruebas_etiqueta"]
-ARCHIVOS_A_RESPALDAR = ["sistema_laraya.db", "config.json", "config_ofertas.json", "ofertas_datos.json"]
+ARCHIVOS_A_RESPALDAR = ["sistema_laraya.db", "movimientos_laraya.db", "asistencia_laraya.db",
+                        "clave_supervisor.dat", "config.json", "config_ofertas.json", "ofertas_datos.json"]
 
 MSG_SIN_INTERNET = "No pude conectarme a internet. Revisa tu conexión e inténtalo de nuevo más tarde."
 MSG_SIN_VERSIONES = "Todavía no hay versiones nuevas publicadas. Tu programa está al día (v{v})."

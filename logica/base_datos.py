@@ -6,12 +6,13 @@ import sys
 DB_NAME = "sistema_laraya.db"
 
 def obtener_ruta_raiz():
-    # Si es un .exe, busca al lado del ejecutable. 
-    # Si es código, sube un nivel desde la carpeta 'logica/' hacia la raíz.
+    env = os.environ.get('LARAYA_CARPETA_DATOS', '').strip()
+    if env:
+        os.makedirs(env, exist_ok=True)
+        return env
     if getattr(sys, 'frozen', False):
         return os.path.dirname(sys.executable)
-    else:
-        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def obtener_conexion_db():
     ruta_db = os.path.join(obtener_ruta_raiz(), DB_NAME)

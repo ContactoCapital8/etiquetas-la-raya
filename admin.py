@@ -66,9 +66,15 @@ def _abrir_editor_ofertas(padre):
     editor_ofertas.abrir(padre)
 
 
+def _abrir_clave_supervisor(padre):
+    from logica import supervisor
+    supervisor.abrir_configurar_clave(padre)
+
+
 HERRAMIENTAS = [
     # (título del botón, descripción corta, función que recibe la ventana padre)
     ("Editor de ofertas", "Cambia productos, precios y días de la página de ofertas", _abrir_editor_ofertas),
+    ("Clave de supervisor", "Crea o cambia la clave para confirmar mermas, uso interno y asistencia", _abrir_clave_supervisor),
 ]
 
 

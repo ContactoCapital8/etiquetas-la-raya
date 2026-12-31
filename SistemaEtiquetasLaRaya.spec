@@ -13,6 +13,9 @@ hiddenimports += ['logica.dibujo', 'logica.diseno35', 'logica.promociones', 'vis
                   'admin', 'actualizador', 'version', 'editor_ofertas', 'generador_ofertas', 'base_productos', 'PIL.ImageWin']
 # Navegador integrado de Ofertas: va DENTRO del .exe (pywebview + WebView2) y se abre
 # volviendo a ejecutar el propio .exe con --navegador-ofertas. No necesita otro Python.
+# v1.0.4: Mermas, Uso interno, Asistencia y Supervisor
+hiddenimports += ['logica.supervisor', 'logica.movimientos', 'logica.asistencia', 'logica.reporte_pdf',
+                  'vistas.vista_movimientos', 'vistas.vista_asistencia']
 datas += [('config_ofertas.json', '.')]
 hiddenimports += ['navegador_ofertas']
 for _paq in ('webview', 'pythonnet', 'clr_loader'):

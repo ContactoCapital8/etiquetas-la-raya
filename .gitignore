@@ -1,6 +1,9 @@
 # ---- Datos de la usuaria / de la tienda (NO se suben) ----
 sistema_laraya.db
 sistema_laraya.db-*
+clave_supervisor.dat
+asistencia_laraya.db*
+movimientos_laraya.db*
 config.json
 ofertas_datos.json
 datos_navegador/
