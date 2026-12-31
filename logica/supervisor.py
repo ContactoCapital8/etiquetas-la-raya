@@ -21,6 +21,9 @@ except Exception:
 _VUELTAS = 200_000
 ARCHIVO_CLAVE = "clave_supervisor.dat"
 
+# Clave inicial de fábrica, solo como hash con sal. Se usa si todavía no hay clave_supervisor.dat.
+_CLAVE_INICIAL = ("dbb216f6f9a6024efd780ced0a18260f", "7cd8793103d1e4c7586bff17a0c7c5f5600c553cc7e83324c3a9306a009efbe4", _VUELTAS)
+
 
 def obtener_ruta_datos():
     """Carpeta donde viven las bases de datos y archivos de datos del usuario."""
@@ -43,8 +46,8 @@ def existe_clave():
 
 def _cargar_clave():
     ruta = ruta_clave_supervisor()
-    if not os.path.isfile(ruta):
-        return None
+    if not os.path.exists(ruta):
+        return bytes.fromhex(_CLAVE_INICIAL[0]), bytes.fromhex(_CLAVE_INICIAL[1]), _CLAVE_INICIAL[2]
     try:
         with open(ruta, "r", encoding="utf-8") as f:
             d = json.load(f)
@@ -84,7 +87,12 @@ def abrir_configurar_clave(padre):
     win.resizable(False, False)
     win.transient(padre)
 
-    estado = "Ya hay una clave configurada. Aquí puedes cambiarla." if existe_clave() else "Todavía no hay clave de supervisor. Crea una aquí."
+    if not os.path.exists(ruta_clave_supervisor()):
+        estado = "Se está usando la clave inicial de fábrica. Aquí puedes cambiarla por una propia."
+    elif existe_clave():
+        estado = "Ya hay una clave configurada. Aquí puedes cambiarla."
+    else:
+        estado = "No se pudo leer la clave guardada. Crea una nueva aquí."
     if ctk:
         ctk.CTkLabel(win, text="Clave de supervisor", font=("Segoe UI", 18, "bold"),
                      text_color="#1B5E20").pack(pady=(18, 4))
@@ -154,8 +162,8 @@ def pedir_clave_supervisor(root, titulo="Acceso de supervisor", pedir_nombre=Tru
     if not existe_clave():
         messagebox.showwarning(
             "Falta clave de supervisor",
-            "Todavía no hay clave de supervisor configurada.\n\n"
-            "Entra a 'Administrador' (abajo en Inicio) y elige 'Clave de supervisor' para crearla.",
+            "No se pudo leer la clave de supervisor.\n\n"
+            "Entra a 'Administrador' (abajo a la izquierda en Inicio) y elige 'Clave de supervisor' para crear una nueva.",
             parent=root
         )
         return False, ""

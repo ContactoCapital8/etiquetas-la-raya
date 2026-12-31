@@ -17,6 +17,12 @@ class VistaPersonalizada(ctk.CTkFrame):
         ctk.CTkLabel(frame_top, text="Etiqueta Personalizada", 
                      font=ctk.CTkFont(family="Segoe UI", size=26, weight="bold"), 
                      text_color=colores["morado_intenso"]).pack(side="left")
+        self.btn_volver = ctk.CTkButton(
+            frame_top, text="← Volver a Impresión", width=170, height=34, corner_radius=10,
+            fg_color=colores["violeta_brillante"], hover_color=colores["morado_intenso"],
+            font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
+            command=lambda: self.winfo_toplevel().mostrar_vista("Impresión"))
+        self.btn_volver.pack(side="right")
 
         # Tipo de etiqueta: Normal | ¡Oferta! | Promo grande
         self.selector_tipo = SelectorTipoEtiqueta(self, colores, al_cambiar=self.cambio_tipo,

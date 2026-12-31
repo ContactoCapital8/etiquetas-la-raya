@@ -1,4 +1,5 @@
 import customtkinter as ctk
+import tkinter as tk
 from tkinter import messagebox, Listbox
 import pandas as pd
 import re
@@ -85,6 +86,52 @@ class VistaImpresion(ctk.CTkFrame):
                                           font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"), 
                                           command=self.ejecutar_impresion)
         self.btn_imprimir.grid(row=4, column=0, columnspan=2, padx=40, pady=(10, 30), sticky="ew")
+
+        self.btn_personalizada = ctk.CTkButton(
+            self.cont_ultima, text="Etiqueta personalizada", height=38, corner_radius=12,
+            fg_color="#D67B0C", hover_color="#B56808", text_color="#FFFFFF",
+            bg_color=colores["blanco_tarjetas"],
+            font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
+            command=lambda: self.winfo_toplevel().mostrar_vista("Personalizada"))
+        escala = self._get_widget_scaling() or 1
+        tk.Place.place(self.btn_personalizada, x=0, rely=1, y=0, anchor="sw",
+                       relwidth=1, height=round(40 * escala))
+
+        # Mantener el mismo tamaño solicitado que tenía la tarjeta original.
+        self.update_idletasks()
+        radio_ultima, desc_ultima = self._contenido_ultima
+
+        def dimensiones_originales():
+            return self.t1.winfo_reqwidth(), self.t1.winfo_reqheight()
+
+        original = list(dimensiones_originales())
+
+        def ajustar_contenedor(_e=None):
+            w, h = original
+            if int(self.cont_ultima.cget("width")) != w or int(self.cont_ultima.cget("height")) != h:
+                self.cont_ultima.configure(width=w, height=h)
+
+        compacto = [False]
+
+        def acomodar_ultima(_e=None):
+            alto = self.cont_ultima.winfo_height()
+            es_compacto = alto > 1 and alto - round(48 * escala) < original[1]
+            reservado = 34 if es_compacto else 48
+            tk.Place.place_configure(self.t1, height=-round(reservado * escala))
+            tk.Place.place_configure(self.btn_personalizada, height=round((28 if es_compacto else 40) * escala))
+            if es_compacto != compacto[0]:
+                compacto[0] = es_compacto
+                radio_ultima.pack_forget()
+                desc_ultima.pack_forget()
+                if es_compacto:
+                    radio_ultima.pack(side="left", anchor="center", padx=(25, 12), pady=0)
+                    desc_ultima.pack(side="left", anchor="center", padx=(0, 10), pady=0)
+                else:
+                    radio_ultima.pack(anchor="w", padx=25, pady=(10, 2))
+                    desc_ultima.pack(anchor="w", padx=55, pady=(0, 6))
+
+        ajustar_contenedor()
+        self.cont_ultima.bind("<Configure>", acomodar_ultima, add="+")
         
         self.actualizar_combobox()
 
@@ -170,15 +217,29 @@ class VistaImpresion(ctk.CTkFrame):
         return self.preparar_df(elegido, promo).iloc[0]
 
     def crear_tarjeta_base(self, row, col, titulo, desc, valor):
-        tarjeta = ctk.CTkFrame(self, corner_radius=20, fg_color=self.colores["fondo_principal"])
-        tarjeta.grid(row=row, column=col, padx=20, pady=6, sticky="nsew")
+        if valor == 1:
+            # El contenedor ocupa exactamente la celda original de la tarjeta.
+            cont = tk.Frame(self, bg=self.colores["blanco_tarjetas"], bd=0, highlightthickness=0)
+            escala = self._get_widget_scaling() or 1
+            cont.grid(row=row, column=col, padx=round(20 * escala), pady=round(6 * escala), sticky="nsew")
+            tarjeta = ctk.CTkFrame(cont, corner_radius=20, fg_color=self.colores["fondo_principal"],
+                                   bg_color=self.colores["blanco_tarjetas"])
+            escala = self._get_widget_scaling() or 1
+            tk.Place.place(tarjeta, x=0, y=0, relwidth=1, relheight=1, height=-round(48 * escala))
+            self.cont_ultima = cont
+        else:
+            tarjeta = ctk.CTkFrame(self, corner_radius=20, fg_color=self.colores["fondo_principal"])
+            tarjeta.grid(row=row, column=col, padx=20, pady=6, sticky="nsew")
         rb = ctk.CTkRadioButton(tarjeta, text=titulo, variable=self.var_opcion, value=valor, 
                                 font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"), 
                                 text_color=self.colores["morado_intenso"], fg_color=self.colores["violeta_brillante"], 
                                 hover_color=self.colores["lavanda_medio"])
         rb.pack(anchor="w", padx=25, pady=(10, 2))
-        ctk.CTkLabel(tarjeta, text=desc, font=ctk.CTkFont(family="Segoe UI", size=12), 
-                     text_color=self.colores["texto_secundario"]).pack(anchor="w", padx=55, pady=(0, 6))
+        descripcion = ctk.CTkLabel(tarjeta, text=desc, font=ctk.CTkFont(family="Segoe UI", size=12), 
+                     text_color=self.colores["texto_secundario"])
+        descripcion.pack(anchor="w", padx=55, pady=(0, 6))
+        if valor == 1:
+            self._contenido_ultima = (rb, descripcion)
         return tarjeta
 
     def actualizar_combobox(self):

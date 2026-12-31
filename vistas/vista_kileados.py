@@ -15,9 +15,14 @@ class VistaKileados(ctk.CTkFrame):
         frame_top = ctk.CTkFrame(self, fg_color="transparent")
         frame_top.pack(fill="x", padx=40, pady=(40, 10))
         
-        ctk.CTkLabel(frame_top, text="Kileados (Código de Barras)", 
+        encabezado = ctk.CTkFrame(frame_top, fg_color="transparent")
+        encabezado.pack(side="left")
+        ctk.CTkLabel(encabezado, text="Generador de QR", 
                      font=ctk.CTkFont(family="Segoe UI", size=26, weight="bold"), 
-                     text_color=colores["morado_intenso"]).pack(side="left")
+                     text_color=colores["morado_intenso"]).pack(anchor="w")
+        ctk.CTkLabel(encabezado, text="Kileados", 
+                     font=ctk.CTkFont(family="Segoe UI", size=14), 
+                     text_color=colores["texto_secundario"]).pack(anchor="w")
 
         # --- PANEL CENTRAL DE BÚSQUEDA ---
         panel_busqueda = ctk.CTkFrame(self, corner_radius=20, fg_color=colores["fondo_principal"])

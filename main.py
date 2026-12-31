@@ -217,7 +217,7 @@ class DashboardEtiquetas(ctk.CTk):
             self.vista_inicio.grid(row=0, column=0, sticky="nsew")
             return
 
-        self.lbl_seccion.configure(text="Imprimir etiquetas" if nombre_vista == "Impresión" else nombre_vista)
+        self.lbl_seccion.configure(text={"Impresión": "Imprimir etiquetas", "Kileados": "Generador de QR · Kileados"}.get(nombre_vista, nombre_vista))
         self.barra_regreso.grid(row=0, column=0, sticky="ew")
         if nombre_vista == "Historial":
             self.vista_historial.cargar_historial()
@@ -326,7 +326,7 @@ class DashboardEtiquetas(ctk.CTk):
         self._botones_inicio = []
         especs = [
             ("Imprimir etiquetas", "etiquetas", "impresora", "#1B5E20", "Impresión"),
-            ("Kileados", "venta por peso", "bascula", "#2E7D32", "Kileados"),
+            ("Generador de QR", "Kileados", "bascula", "#2E7D32", "Kileados"),
             ("Ofertas", "página", "oferta", "#D67B0C", "Ofertas"),
             ("Mermas", "dañados o caducados", "merma", "#C62828", "Mermas"),
             ("Uso interno", "consumo tienda", "interno", "#6A1B9A", "Uso interno"),
@@ -424,7 +424,6 @@ class DashboardEtiquetas(ctk.CTk):
 
         items_pie = [
             ("Historial", lambda: self.mostrar_vista("Historial")),
-            ("Personalizada", lambda: self.mostrar_vista("Personalizada")),
             ("Ajustes", lambda: self.mostrar_vista("Ajustes")),
             ("Buscar actualización", lambda: actualizador.buscar(self, colores, self.btn_actualizar)),
         ]
