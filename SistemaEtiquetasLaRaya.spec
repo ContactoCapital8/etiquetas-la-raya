@@ -27,8 +27,6 @@ hiddenimports += ['clr', 'webview.platforms.edgechromium', 'webview.platforms.wi
 datas += [('clave_admin.dat', '.')]
 # Logo blanco para la franja negra de las etiquetas de precios normales (logica/diseno35.py).
 datas += [('logo_ticket.png', '.')]
-# Banner de la pantalla de Inicio (main.py): va dentro de _internal\banner.png.
-datas += [('banner.png', '.')]
 # Tira de papel picado de la parte superior (v1.0.6).
 datas += [('papel_picado.png', '.')]
 # Configuración de la nube de asistencia (URL y llave publicable; es una llave pública).

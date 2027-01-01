@@ -343,7 +343,7 @@ class VistaAsistencia(ctk.CTkFrame):
         self.e_turno = ctk.CTkComboBox(form, values=["Sin turno"])
         self.e_turno.pack(fill="x", padx=12, pady=(1, 6))
 
-        self.e_pin = campo("PIN (inicial o para cambiarlo):", "Mínimo 4 dígitos", show="*")
+        self.e_pin = campo("PIN (inicial o para cambiarlo):", "Mínimo 6 dígitos", show="*")
 
         btns = ctk.CTkFrame(form, fg_color="transparent")
         btns.pack(fill="x", padx=12, pady=8)

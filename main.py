@@ -318,17 +318,6 @@ class DashboardEtiquetas(ctk.CTk):
                 self._papel_img = None
         self._papel_tam = None
 
-        # 1. Banner real
-        self.card_banner = ctk.CTkFrame(self, fg_color=CREMA, corner_radius=0, height=96)
-        self.card_banner.grid(row=1, column=0, sticky="ew", padx=24)
-        self.card_banner.grid_propagate(False)
-        self.card_banner.grid_columnconfigure(0, weight=1)
-        self.card_banner.grid_rowconfigure(0, weight=1)
-        self.lbl_banner = ctk.CTkLabel(self.card_banner, text="", fg_color=CREMA)
-        self.lbl_banner.grid(row=0, column=0)
-        self._banner_img = None
-        self._banner_tam = None
-
         # 2. Pestañas de navegación (siempre visibles)
         self.barra_pestanas = ctk.CTkFrame(self, fg_color="transparent")
         self.barra_pestanas.grid(row=2, column=0, sticky="ew", padx=24, pady=(4, 6))
@@ -499,7 +488,6 @@ class DashboardEtiquetas(ctk.CTk):
         self._vista_actual = nombre_vista
         self._marcar_pestana(nombre_vista)
 
-        self._ajustar_banner()
         if nombre_vista == "Inicio":
             self.actualizar_dashboard_inicio()
             self._actualizar_sugerencia_inicio()
@@ -708,15 +696,6 @@ class DashboardEtiquetas(ctk.CTk):
             self.after_cancel(self._trabajo_ajuste)
         self._trabajo_ajuste = self.after(90, self._acomodar)
 
-    def _ajustar_banner(self):
-        """En ventanas bajas, el banner solo se muestra en Inicio para que las demás pantallas no se corten."""
-        escala = self._get_window_scaling() or 1
-        alto = self.winfo_height() / escala
-        if alto < 800 and getattr(self, "_vista_actual", "Inicio") != "Inicio":
-            self.card_banner.grid_remove()
-        else:
-            self.card_banner.grid()
-
     def _acomodar(self):
         self._trabajo_ajuste = None
         escala = self._get_window_scaling() or 1
@@ -733,18 +712,6 @@ class DashboardEtiquetas(ctk.CTk):
             if nuevo != self._papel_tam:
                 self._papel_tam = nuevo
                 self.lbl_papel.configure(image=ctk.CTkImage(light_image=self._papel_img, size=nuevo), height=nuevo[1])
-
-        self._ajustar_banner()
-        alto_ban = 170 if alto >= 860 else (76 if alto >= 800 else 58)
-        self.card_banner.configure(height=alto_ban)
-        if self._banner_img is not None:
-            an_max = max(320, int(ancho - 60))
-            orig_w, orig_h = self._banner_img.size
-            prop = min(an_max / orig_w, (alto_ban - 4) / orig_h)
-            nuevo = (max(1, int(orig_w * prop)), max(1, int(orig_h * prop)))
-            if nuevo != self._banner_tam:
-                self._banner_tam = nuevo
-                self.lbl_banner.configure(image=ctk.CTkImage(light_image=self._banner_img, size=nuevo), text="")
 
         alto_tab = 92 if alto >= 860 else (80 if alto >= 800 else 70)
         if alto_tab != getattr(self, "_alto_tab", None):
@@ -766,36 +733,6 @@ class DashboardEtiquetas(ctk.CTk):
             self.lbl_hora_grande.configure(font=ctk.CTkFont(family="Segoe UI", size=76 if grande else 56, weight="bold"))
 
     def actualizar_dashboard_inicio(self):
-        carpetas = [obtener_ruta_raiz()]
-        meipass = getattr(sys, "_MEIPASS", None)
-        if meipass and meipass not in carpetas:
-            carpetas.append(meipass)
-        ruta_img = None
-        for carpeta in carpetas:
-            for nombre in ("banner.png", "banner.jpg"):
-                candidata = os.path.join(carpeta, nombre)
-                if os.path.exists(candidata):
-                    ruta_img = candidata
-                    break
-            if ruta_img:
-                break
-
-        if ruta_img and os.path.exists(ruta_img):
-            try:
-                with Image.open(ruta_img) as original:
-                    rgba = original.convert("RGBA")
-                    fondo = Image.new("RGBA", rgba.size, "white")
-                    fondo.alpha_composite(rgba)
-                    self._banner_img = fondo.convert("RGB")
-                self._banner_tam = None
-                self.card_banner.grid()
-                self._acomodar_inicio()
-            except Exception:
-                pass
-        else:
-            self._banner_img = None
-            self.card_banner.grid_remove()
-
         impresora = str(cargar_configuracion().get("impresora_activa", "No configurada"))
         if len(impresora) > 36:
             impresora = impresora[:33] + "..."

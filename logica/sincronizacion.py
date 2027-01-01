@@ -207,7 +207,6 @@ def _subir_pendientes(cfg, conn, clave):
             "id": r["uuid"],
             "dispositivo_id": r["dispositivo_id"],
             "numero_empleado": r["numero_empleado"],
-            "curp": r["curp"] or None,
             "nombre_empleado": r["nombre_empleado"],
             "sucursal_clave": clave,
             "fecha_hora": _iso_local(r["fecha_hora"]),
@@ -232,38 +231,8 @@ def _subir_pendientes(cfg, conn, clave):
                 raise
             errores.append(f"checada {r['id']}: {e}")
 
-    # Correcciones (después de las checadas, por la llave foránea)
-    for r in conn.execute("SELECT * FROM correcciones WHERE sincronizado = 0 ORDER BY id").fetchall():
-        r = dict(r)
-        ch_uuid = None
-        if r["checada_id"]:
-            c = conn.execute("SELECT uuid FROM checadas WHERE id = ?", (r["checada_id"],)).fetchone()
-            ch_uuid = c[0] if c else None
-        cuerpo = {
-            "id": r["uuid"],
-            "checada_id": ch_uuid,
-            "numero_empleado": r["numero_empleado"],
-            "curp": r["curp"] or None,
-            "fecha_afectada": _fecha_iso(r["fecha_afectada"]),
-            "tipo_incidencia": r["tipo_incidencia"],
-            "valor_ajustado": r["valor_ajustado"] or None,
-            "motivo": r["motivo"],
-            "autorizado_por": r["quien"],
-            "fecha_hora": _iso_local(r["fecha_hora"]),
-            "hash_anterior": r["hash_anterior"],
-            "hash_registro": r["hash_registro"],
-            "dispositivo_id": r["dispositivo_id"],
-        }
-        try:
-            _peticion(cfg, "POST", "/rest/v1/correcciones?on_conflict=id", cuerpo,
-                      prefer="resolution=ignore-duplicates,return=minimal")
-            conn.execute("UPDATE correcciones SET sincronizado = 1 WHERE id = ?", (r["id"],))
-            conn.commit()
-            enviados += 1
-        except ErrorNube as e:
-            if e.sin_internet:
-                raise
-            errores.append(f"corrección {r['id']}: {e}")
+    # Correcciones: se quedan solo en esta PC. Desde el endurecimiento de la nube
+    # solo RRHH puede registrar correcciones allá, así que no se suben.
 
     # Aclaraciones: si ya existe en la nube se actualiza su estado/respuesta.
     for r in conn.execute("SELECT * FROM aclaraciones WHERE sincronizado = 0 ORDER BY id").fetchall():
@@ -276,7 +245,6 @@ def _subir_pendientes(cfg, conn, clave):
             "id": r["uuid"],
             "fecha_hora": _iso_local(r["fecha_hora"]),
             "numero_empleado": r["numero_empleado"],
-            "curp": r["curp"] or None,
             "nombre_empleado": r["nombre_empleado"],
             "fecha_afectada": _fecha_iso(r["fecha_afectada"]),
             "checada_id": ch_uuid,
@@ -307,10 +275,24 @@ def _subir_pines(cfg, conn):
     for f in filas:
         cuerpo = {"pin_sal": f["pin_sal"], "pin_hash": f["pin_hash"], "pin_vueltas": int(f["pin_vueltas"])}
         try:
-            res = _peticion(
-                cfg, "PATCH", f"/rest/v1/empleados?numero_empleado=eq.{_q(f['numero_empleado'])}", cuerpo,
-                prefer="return=representation",
-            )
+            try:
+                res = _peticion(cfg, "POST", "/rest/v1/rpc/cambiar_pin_tienda", {
+                    "p_dispositivo": dispositivo_id(),
+                    "p_numero_empleado": f["numero_empleado"],
+                    "p_pin_sal": f["pin_sal"],
+                    "p_pin_hash": f["pin_hash"],
+                    "p_pin_vueltas": int(f["pin_vueltas"]),
+                })
+            except ErrorNube as e:
+                if e.sin_internet or e.codigo not in (401, 403, 404):
+                    raise
+                # 404: la nube aún no tiene la función. 401/403: el equipo aún no está
+                # aprobado. En ambos casos se intenta la forma anterior, que solo
+                # funciona mientras la nube siga compatible con v1.0.6.
+                res = _peticion(
+                    cfg, "PATCH", f"/rest/v1/empleados?numero_empleado=eq.{_q(f['numero_empleado'])}", cuerpo,
+                    prefer="return=representation",
+                )
             if res:
                 conn.execute("UPDATE empleados SET pin_pendiente = 0 WHERE numero_empleado = ?", (f["numero_empleado"],))
                 conn.commit()
@@ -330,7 +312,7 @@ def _bajar_catalogos(cfg, conn, clave):
     nombres = {s["clave"]: s["nombre"] for s in sucs}
     emps = _peticion(
         cfg, "GET",
-        f"/rest/v1/empleados?select=*&sucursal_clave=eq.{_q(clave)}&order=numero_empleado",
+        "/rest/v1/empleados?select=numero_empleado,nombre,puesto,sucursal_clave,turno_id,activo" + f"&sucursal_clave=eq.{_q(clave)}&order=numero_empleado",
     ) or []
 
     mapa_turnos = {}
@@ -371,16 +353,15 @@ def _bajar_catalogos(cfg, conn, clave):
                 """INSERT INTO empleados (numero_empleado, nombre, curp, puesto, sucursal, turno_id,
                        pin_sal, pin_hash, pin_vueltas, activo, fecha_alta, fecha_baja, sincronizado, desde_nube)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)""",
-                (num, e["nombre"], e.get("curp") or "", e.get("puesto") or "", suc_nombre, turno_local,
+                (num, e["nombre"], "", e.get("puesto") or "", suc_nombre, turno_local,
                  e.get("pin_sal") or "", e.get("pin_hash") or "", int(e.get("pin_vueltas") or 200000),
                  activo, str(e.get("fecha_alta") or "")[:10], e.get("fecha_baja")),
             )
         else:
             conn.execute(
-                """UPDATE empleados SET nombre=?, curp=?, puesto=?, sucursal=?, turno_id=?, activo=?,
-                       fecha_alta=?, fecha_baja=?, desde_nube=1 WHERE numero_empleado=?""",
-                (e["nombre"], e.get("curp") or "", e.get("puesto") or "", suc_nombre, turno_local, activo,
-                 str(e.get("fecha_alta") or "")[:10], e.get("fecha_baja"), num),
+                """UPDATE empleados SET nombre=?, puesto=?, sucursal=?, turno_id=?, activo=?, desde_nube=1
+                   WHERE numero_empleado=?""",
+                (e["nombre"], e.get("puesto") or "", suc_nombre, turno_local, activo, num),
             )
             # El PIN de la nube solo se copia si aquí no hay un cambio pendiente de subir.
             if not ex["pin_pendiente"] and e.get("pin_hash"):
@@ -388,11 +369,52 @@ def _bajar_catalogos(cfg, conn, clave):
                     "UPDATE empleados SET pin_sal=?, pin_hash=?, pin_vueltas=? WHERE numero_empleado=?",
                     (e.get("pin_sal") or "", e["pin_hash"], int(e.get("pin_vueltas") or 200000), num),
                 )
+    conn.commit()  # libera la base antes de abrir otra conexión para leer el equipo
+    _bajar_pines(cfg, conn, clave)
     conn.commit()
     return len(emps)
 
 
+def _bajar_pines(cfg, conn, clave):
+    """Trae los hash de PIN de la sucursal. Usa la función protegida; si la nube aún no la tiene, la forma anterior."""
+    try:
+        pines = _peticion(cfg, "POST", "/rest/v1/rpc/pines_sucursal", {
+            "p_clave": clave, "p_dispositivo": dispositivo_id(),
+        }) or []
+    except ErrorNube as e:
+        if e.sin_internet:
+            raise
+        if e.codigo != 404:
+            return
+        try:
+            pines = _peticion(
+                cfg, "GET",
+                f"/rest/v1/empleados?select=numero_empleado,pin_sal,pin_hash,pin_vueltas&sucursal_clave=eq.{_q(clave)}",
+            ) or []
+        except ErrorNube as e2:
+            if e2.sin_internet:
+                raise
+            return
+    for p in pines:
+        ex = conn.execute("SELECT pin_pendiente FROM empleados WHERE numero_empleado = ?", (str(p["numero_empleado"]),)).fetchone()
+        if ex is None or ex["pin_pendiente"] or not p.get("pin_hash"):
+            continue
+        conn.execute(
+            "UPDATE empleados SET pin_sal=?, pin_hash=?, pin_vueltas=? WHERE numero_empleado=?",
+            (p.get("pin_sal") or "", p["pin_hash"], int(p.get("pin_vueltas") or 200000), str(p["numero_empleado"])),
+        )
+
+
 def _ping(cfg, clave):
+    """Avisa conexión y pide registro. Devuelve 'aprobado', 'pendiente' o None si la nube aún no controla equipos."""
+    try:
+        return _peticion(cfg, "POST", "/rest/v1/rpc/solicitar_registro_equipo", {
+            "p_dispositivo": dispositivo_id(),
+            "p_clave": clave,
+        })
+    except ErrorNube as e:
+        if e.sin_internet or e.codigo != 404:
+            raise
     _peticion(cfg, "POST", "/rest/v1/dispositivos?on_conflict=dispositivo_id", {
         "dispositivo_id": dispositivo_id(),
         "sucursal_clave": clave,
@@ -407,7 +429,7 @@ def contar_pendientes(conn=None):
         conn = _db()
     try:
         n = 0
-        for t in ("checadas", "correcciones", "aclaraciones"):
+        for t in ("checadas", "aclaraciones"):
             n += conn.execute(f"SELECT COUNT(*) FROM {t} WHERE sincronizado = 0").fetchone()[0]
         n += conn.execute("SELECT COUNT(*) FROM empleados WHERE pin_pendiente = 1").fetchone()[0]
         return n
@@ -436,14 +458,17 @@ def sincronizar_una_vez(forzar_descarga=False):
             return dict(_estado)
         errores = []
         try:
+            registro = _ping(cfg, clave)
             _, err = _subir_pendientes(cfg, conn, clave)
             errores += err
             errores += _subir_pines(cfg, conn)
             if forzar_descarga or time.time() - _ultimo_refresco >= REFRESCO_EMPLEADOS_SEG:
                 _bajar_catalogos(cfg, conn, clave)
                 _ultimo_refresco = time.time()
-            _ping(cfg, clave)
-            _poner_estado(estado="conectada", ultimo_ok=time.time(), detalle="; ".join(errores)[:300])
+            if registro == "pendiente":
+                _poner_estado(estado="pendiente_aprobacion", ultimo_ok=time.time(), detalle="; ".join(errores)[:300])
+            else:
+                _poner_estado(estado="conectada", ultimo_ok=time.time(), detalle="; ".join(errores)[:300])
         except ErrorNube as e:
             if e.sin_internet:
                 _poner_estado(estado="sin_internet", detalle=str(e)[:200])
@@ -480,6 +505,8 @@ def texto_estado():
         base = "Nube: conectando…"
     elif e == "sin_internet":
         base = "Nube: sin internet"
+    elif e == "pendiente_aprobacion":
+        base = "Nube: equipo pendiente de aprobación"
     else:
         base = "Nube: conectada"
     if p:

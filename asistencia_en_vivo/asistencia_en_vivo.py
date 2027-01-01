@@ -118,6 +118,26 @@ class Nube:
     def get(self, ruta):
         return _http("GET", self.url + "/rest/v1/" + ruta, self.key, token=self.token) or []
 
+    def equipos(self):
+        return self.get("dispositivos?select=dispositivo_id,sucursal_clave,nombre,aprobado,visto_en,solicitado_en&order=aprobado,sucursal_clave")
+
+    def aprobar_equipo(self, dispositivo_id, aprobado):
+        url = self.url + "/rest/v1/dispositivos?dispositivo_id=eq." + urllib.parse.quote(str(dispositivo_id), safe="")
+        datos = json.dumps({"aprobado": bool(aprobado)}).encode("utf-8")
+        req = urllib.request.Request(url, data=datos, method="PATCH")
+        req.add_header("apikey", self.key)
+        req.add_header("Authorization", "Bearer " + self.token)
+        req.add_header("Content-Type", "application/json")
+        req.add_header("Prefer", "return=representation")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                txt = r.read().decode("utf-8")
+                return json.loads(txt) if txt.strip() else []
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"No se pudo guardar ({e.code}).") from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise ConnectionError("Sin conexión con la nube.") from None
+
     def datos(self):
         hoy = datetime.now(ZONA) if ZONA else datetime.now()
         fecha = hoy.strftime("%Y-%m-%d")
@@ -356,6 +376,8 @@ class App(ctk.CTk):
         pie.grid(row=3, column=0, sticky="ew", padx=28, pady=(12, 16))
         ctk.CTkButton(pie, text="Exportar a Excel", width=200, height=44, corner_radius=10,
                       fg_color=VERDE, hover_color=VERDE_OSCURO, font=F(17, True), command=self._exportar).pack(side="left", padx=14, pady=8)
+        ctk.CTkButton(pie, text="Equipos", width=140, height=44, corner_radius=10,
+                      fg_color=NARANJA, hover_color="#B8610F", font=F(17, True), command=self._abrir_equipos).pack(side="left", padx=4, pady=8)
         self.lbl_estado = ctk.CTkLabel(pie, text="", font=F(16), text_color=ROJO)
         self.lbl_estado.pack(side="left", padx=10)
         self.lbl_actualizado = ctk.CTkLabel(pie, text="Actualizando…", font=F(17), text_color=TEXTO)
@@ -428,6 +450,61 @@ class App(ctk.CTk):
             if self.ultimo_ok:
                 self.lbl_actualizado.configure(text=f"Actualizado hace {int(time.time() - self.ultimo_ok)} s")
             self.after(1000, self._tick_actualizado)
+
+    def _abrir_equipos(self):
+        win = ctk.CTkToplevel(self)
+        win.title("Equipos de las tiendas")
+        win.geometry("980x560")
+        win.configure(fg_color=CREMA)
+        win.transient(self)
+        ctk.CTkLabel(win, text="Equipos de las tiendas", font=F(26, True), text_color=VERDE).pack(anchor="w", padx=20, pady=(16, 4))
+        ctk.CTkLabel(win, text="Aprueba un equipo para que pueda enviar checadas y recibir los PIN de su sucursal.",
+                     font=F(16), text_color=TEXTO_SUAVE).pack(anchor="w", padx=20)
+        lista = ctk.CTkScrollableFrame(win, fg_color=TARJETA, corner_radius=14, border_width=2, border_color=BORDE)
+        lista.pack(fill="both", expand=True, padx=20, pady=12)
+        aviso = ctk.CTkLabel(win, text="", font=F(16, True), text_color=ROJO)
+        aviso.pack(pady=(0, 10))
+
+        def pintar(equipos):
+            for w in lista.winfo_children():
+                w.destroy()
+            if not equipos:
+                ctk.CTkLabel(lista, text="Todavía no hay equipos registrados.", font=F(17), text_color=TEXTO_SUAVE).pack(pady=20)
+                return
+            for eq in equipos:
+                fila = ctk.CTkFrame(lista, fg_color=FILA, corner_radius=10, border_width=1, border_color=BORDE)
+                fila.pack(fill="x", padx=6, pady=4)
+                estado = "Aprobado" if eq.get("aprobado") else "Pendiente"
+                color = VERDE if eq.get("aprobado") else NARANJA
+                nombre = eq.get("nombre") or str(eq["dispositivo_id"])[:8]
+                ctk.CTkLabel(fila, text=f"{eq['sucursal_clave']}  ·  {nombre}  ·  {estado}", font=F(17, True),
+                             text_color=color, anchor="w").pack(side="left", padx=12, pady=8)
+                if eq.get("aprobado"):
+                    ctk.CTkButton(fila, text="Quitar aprobación", width=170, height=40, fg_color=ROJO, hover_color="#8E1B1B",
+                                  font=F(16, True), command=lambda d=eq["dispositivo_id"]: cambiar(d, False)).pack(side="right", padx=10, pady=6)
+                else:
+                    ctk.CTkButton(fila, text="Aprobar", width=140, height=40, fg_color=VERDE, hover_color=VERDE_OSCURO,
+                                  font=F(16, True), command=lambda d=eq["dispositivo_id"]: cambiar(d, True)).pack(side="right", padx=10, pady=6)
+
+        def cargar():
+            try:
+                pintar(self.nube.equipos())
+                aviso.configure(text="")
+            except Exception as e:
+                aviso.configure(text=str(e))
+
+        def cambiar(disp, aprobado):
+            try:
+                res = self.nube.aprobar_equipo(disp, aprobado)
+                if not res:
+                    aviso.configure(text="No se guardó. Solo RRHH puede aprobar equipos.")
+                    return
+            except Exception as e:
+                aviso.configure(text=str(e))
+                return
+            cargar()
+
+        cargar()
 
     def _exportar(self):
         if not self.ultimo:

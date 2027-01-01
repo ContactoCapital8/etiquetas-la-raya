@@ -237,8 +237,8 @@ def _inicializar(conn):
 # ----------------------------------------------------------- hashing & PIN
 def _hash_pin(pin):
     pin = str(pin or "").strip()
-    if len(pin) < 4:
-        raise ValueError("El PIN debe tener al menos 4 dígitos o caracteres.")
+    if len(pin) < 6 or not pin.isdigit():
+        raise ValueError("El PIN debe tener al menos 6 dígitos.")
     sal = os.urandom(16)
     h = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), sal, _VUELTAS_PIN)
     return sal.hex(), h.hex(), _VUELTAS_PIN
@@ -431,7 +431,7 @@ def guardar_empleado(numero_empleado, nombre, curp, puesto="", sucursal="", turn
         ex = conn.execute("SELECT id, activo FROM empleados WHERE numero_empleado = ?", (num,)).fetchone()
         if ex is None:
             if not pin:
-                raise ValueError("Escribe un PIN inicial de al menos 4 caracteres.")
+                raise ValueError("Escribe un PIN inicial de al menos 6 dígitos.")
             sal, h, v = _hash_pin(pin)
             conn.execute(
                 """INSERT INTO empleados
