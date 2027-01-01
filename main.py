@@ -525,6 +525,12 @@ class DashboardEtiquetas(ctk.CTk):
         ctk.CTkLabel(cab, image=ctk.CTkImage(light_image=_icono("reloj", VERDE, 40), size=(36, 36)), text="").pack(side="left", padx=(0, 10))
         ctk.CTkLabel(cab, text="Registrar asistencia", text_color=VERDE, font=F(26, True)).pack(side="left")
 
+        ctk.CTkButton(
+            cab, text="Cambiar mi PIN", width=190, height=46, corner_radius=12,
+            fg_color="#D97818", hover_color="#B8610F", text_color="#FFFFFF",
+            font=F(18, True), command=self._abrir_cambiar_pin,
+        ).pack(side="left", padx=(18, 0))
+
         cuerpo = ctk.CTkFrame(izq, fg_color="transparent")
         cuerpo.grid(row=1, column=0, sticky="nsew", padx=20, pady=(4, 6))
         cuerpo.grid_columnconfigure(0, weight=0)
@@ -802,6 +808,95 @@ class DashboardEtiquetas(ctk.CTk):
             if conn is not None:
                 conn.close()
 
+
+    def _abrir_cambiar_pin(self):
+        win = ctk.CTkToplevel(self)
+        win.title("Cambiar mi PIN")
+        win.geometry("560x620")
+        win.configure(fg_color=CREMA)
+        win.transient(self)
+        win.grab_set()
+        F = lambda s, b=False: ctk.CTkFont(family="Segoe UI", size=s, weight="bold" if b else "normal")
+        ctk.CTkLabel(win, text="Cambiar mi PIN", font=F(28, True), text_color=VERDE).pack(pady=(22, 4))
+        ctk.CTkLabel(
+            win, text="Escribe tu número de empleado, tu PIN actual y el PIN nuevo dos veces.",
+            font=F(16), text_color=TEXTO, wraplength=500,
+        ).pack(pady=(0, 12))
+
+        campos = {}
+        for clave, etiqueta, oculto in (
+            ("numero", "Número de empleado", False),
+            ("actual", "PIN actual", True),
+            ("nuevo", "PIN nuevo (6 números)", True),
+            ("repetir", "Repite el PIN nuevo", True),
+        ):
+            ctk.CTkLabel(win, text=etiqueta, font=F(17, True), text_color=TEXTO).pack(anchor="w", padx=48)
+            ent = ctk.CTkEntry(win, height=46, font=F(20), show="•" if oculto else "", corner_radius=10)
+            ent.pack(fill="x", padx=48, pady=(2, 10))
+            campos[clave] = ent
+
+        aviso = ctk.CTkLabel(win, text="", font=F(16, True), text_color=ROJO, wraplength=480)
+        aviso.pack(pady=(4, 8))
+
+        def guardar():
+            numero = campos["numero"].get().strip()
+            actual = campos["actual"].get().strip()
+            nuevo = campos["nuevo"].get().strip()
+            repetir = campos["repetir"].get().strip()
+            if not numero or not actual or not nuevo or not repetir:
+                aviso.configure(text="Llena todos los datos.", text_color=ROJO)
+                return
+            if not nuevo.isdigit() or len(nuevo) != 6:
+                aviso.configure(text="El PIN nuevo debe tener 6 números.", text_color=ROJO)
+                return
+            if nuevo != repetir:
+                aviso.configure(text="Los dos PIN nuevos no son iguales.", text_color=ROJO)
+                return
+            if nuevo == actual:
+                aviso.configure(text="El PIN nuevo debe ser diferente al PIN actual.", text_color=ROJO)
+                return
+            aviso.configure(text="Guardando…", text_color=TEXTO)
+            win.update_idletasks()
+            from logica import sincronizacion as sinc
+            try:
+                codigo = sinc.cambiar_pin_propio(numero, actual, nuevo)
+            except sinc.ErrorNube as e:
+                if e.sin_internet:
+                    aviso.configure(text="Para cambiar tu PIN necesitas internet. Conéctate e inténtalo otra vez.", text_color=ROJO)
+                else:
+                    aviso.configure(text="No se pudo cambiar el PIN. Inténtalo otra vez.", text_color=ROJO)
+                return
+            except Exception:
+                aviso.configure(text="No se pudo cambiar el PIN. Inténtalo otra vez.", text_color=ROJO)
+                return
+            texto = sinc.MENSAJES_PIN.get(codigo, "No se pudo cambiar el PIN. Inténtalo otra vez.")
+            if codigo == "ok":
+                try:
+                    from logica import asistencia as asi
+                    conn = asi.obtener_conexion()
+                    try:
+                        conn.execute(
+                            "UPDATE empleados SET pin_pendiente = 0 WHERE numero_empleado = ?",
+                            (numero,),
+                        )
+                        conn.commit()
+                    finally:
+                        conn.close()
+                    sinc.sincronizar_pronto()
+                except Exception:
+                    pass
+                aviso.configure(text=texto, text_color=VERDE)
+            else:
+                aviso.configure(text=texto, text_color=ROJO)
+
+        ctk.CTkButton(
+            win, text="Guardar mi PIN nuevo", height=52, corner_radius=12,
+            fg_color=VERDE, hover_color=VERDE_OSCURO, font=F(20, True), command=guardar,
+        ).pack(fill="x", padx=48, pady=(4, 8))
+        ctk.CTkButton(
+            win, text="Cancelar", height=44, corner_radius=12,
+            fg_color="#E7DCC6", hover_color="#D8C9AA", text_color=TEXTO, font=F(18, True), command=win.destroy,
+        ).pack(fill="x", padx=48, pady=(0, 18))
 
 if __name__ == "__main__":
     app = DashboardEtiquetas()

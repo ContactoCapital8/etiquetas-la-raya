@@ -423,6 +423,37 @@ def _ping(cfg, clave):
 
 
 # ------------------------------------------------------------------ ciclo
+
+MENSAJES_PIN = {
+    "ok": "Tu PIN se cambió. Usa el PIN nuevo la próxima vez que registres tu asistencia.",
+    "pin_actual_incorrecto": "El PIN actual no es correcto. Revísalo e inténtalo otra vez.",
+    "pin_nuevo_invalido": "El PIN nuevo debe tener 6 números.",
+    "pin_igual": "El PIN nuevo debe ser diferente al PIN actual.",
+    "pin_en_uso": "Ese PIN nuevo ya lo usa otra persona. Elige otro.",
+    "equipo_no_aprobado": "Este equipo todavía no está aprobado. Pide a Recursos Humanos que lo apruebe.",
+    "no_encontrado": "No encontramos ese número de empleado en esta sucursal.",
+}
+
+
+def cambiar_pin_propio(numero_empleado, pin_actual, pin_nuevo):
+    """Cambia el PIN en la nube solo si el PIN actual es correcto. Necesita internet."""
+    cfg = leer_config_nube()
+    if not cfg:
+        raise ErrorNube("Falta la configuración de la nube.")
+    try:
+        codigo = _peticion(cfg, "POST", "/rest/v1/rpc/cambiar_pin_propio", {
+            "p_dispositivo": dispositivo_id(),
+            "p_numero_empleado": str(numero_empleado).strip(),
+            "p_pin_actual": str(pin_actual).strip(),
+            "p_pin_nuevo": str(pin_nuevo).strip(),
+        })
+    except ErrorNube as e:
+        if e.sin_internet:
+            raise ErrorNube("Para cambiar tu PIN necesitas internet. Conéctate e inténtalo otra vez.", sin_internet=True) from None
+        raise
+    return str(codigo or "")
+
+
 def contar_pendientes(conn=None):
     propio = conn is None
     if propio:
