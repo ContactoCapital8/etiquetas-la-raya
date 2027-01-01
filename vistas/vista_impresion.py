@@ -21,7 +21,7 @@ class VistaImpresion(ctk.CTkFrame):
         self.grid_rowconfigure((1, 2, 3), weight=1)
 
         frame_top = ctk.CTkFrame(self, fg_color="transparent")
-        frame_top.grid(row=0, column=0, columnspan=2, padx=40, pady=(30, 10), sticky="ew")
+        frame_top.grid(row=0, column=0, columnspan=2, padx=40, pady=(12, 6), sticky="ew")
         frame_top.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(frame_top, text="Impresión de Etiquetas", 
@@ -85,7 +85,7 @@ class VistaImpresion(ctk.CTkFrame):
                                           fg_color=colores["exito"], hover_color="#00A892",
                                           font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"), 
                                           command=self.ejecutar_impresion)
-        self.btn_imprimir.grid(row=4, column=0, columnspan=2, padx=40, pady=(10, 30), sticky="ew")
+        self.btn_imprimir.grid(row=4, column=0, columnspan=2, padx=40, pady=(8, 12), sticky="ew")
 
         self.btn_personalizada = ctk.CTkButton(
             self.cont_ultima, text="Etiqueta personalizada", height=38, corner_radius=12,

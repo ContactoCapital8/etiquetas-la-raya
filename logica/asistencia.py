@@ -231,6 +231,7 @@ def _inicializar(conn):
     for k, v in CONFIG_DEFECTO.items():
         conn.execute("INSERT OR IGNORE INTO config_asistencia (clave, valor) VALUES (?, ?)", (k, v))
     conn.commit()
+    _migrar_nube(conn)
 
 
 # ----------------------------------------------------------- hashing & PIN
@@ -434,8 +435,8 @@ def guardar_empleado(numero_empleado, nombre, curp, puesto="", sucursal="", turn
             sal, h, v = _hash_pin(pin)
             conn.execute(
                 """INSERT INTO empleados
-                   (numero_empleado, nombre, curp, puesto, sucursal, turno_id, pin_sal, pin_hash, pin_vueltas, activo, fecha_alta)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (numero_empleado, nombre, curp, puesto, sucursal, turno_id, pin_sal, pin_hash, pin_vueltas, activo, fecha_alta, pin_pendiente)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
                 (num, nom, curp_u, str(puesto or "").strip(), str(sucursal or "").strip(),
                  int(turno_id) if turno_id else None, sal, h, v, int(bool(activo)), ahora),
             )
@@ -445,7 +446,7 @@ def guardar_empleado(numero_empleado, nombre, curp, puesto="", sucursal="", turn
                 sal, h, v = _hash_pin(pin)
                 conn.execute(
                     """UPDATE empleados SET nombre=?, curp=?, puesto=?, sucursal=?, turno_id=?,
-                       pin_sal=?, pin_hash=?, pin_vueltas=?, activo=?, fecha_baja=COALESCE(fecha_baja, ?), sincronizado=0
+                       pin_sal=?, pin_hash=?, pin_vueltas=?, activo=?, fecha_baja=COALESCE(fecha_baja, ?), sincronizado=0, pin_pendiente=1
                        WHERE numero_empleado=?""",
                     (nom, curp_u, str(puesto or "").strip(), str(sucursal or "").strip(),
                      int(turno_id) if turno_id else None, sal, h, v, int(bool(activo)), baja, num),
@@ -1008,3 +1009,147 @@ def exportar_reporte_csv(ruta_archivo, reporte):
 def exportar_reporte_json(ruta_archivo, reporte):
     with open(ruta_archivo, "w", encoding="utf-8") as f:
         json.dump(reporte, f, indent=2, ensure_ascii=False)
+
+
+# ------------------------------------------------ migración para la nube
+def _columnas(conn, tabla):
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({tabla})").fetchall()}
+
+
+def _migrar_nube(conn):
+    """Agrega uuid y dispositivo_id a checadas, correcciones y aclaraciones (sincronización).
+
+    Los triggers de solo inserción se conservan; solo se amplían para permitir
+    llenar uuid/dispositivo_id cuando están vacíos (filas anteriores) y para
+    proteger también esas columnas nuevas.
+    """
+    import uuid as _uuid
+    nuevas = {
+        "checadas": [("uuid", "TEXT"), ("dispositivo_id", "TEXT")],
+        "correcciones": [("uuid", "TEXT"), ("dispositivo_id", "TEXT")],
+        "aclaraciones": [("uuid", "TEXT"), ("dispositivo_id", "TEXT")],
+        "empleados": [("pin_pendiente", "INTEGER NOT NULL DEFAULT 0"), ("desde_nube", "INTEGER NOT NULL DEFAULT 0")],
+        "turnos": [("id_nube", "INTEGER")],
+    }
+    for tabla, cols in nuevas.items():
+        existentes = _columnas(conn, tabla)
+        for nombre, tipo in cols:
+            if nombre not in existentes:
+                conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}")
+    for tabla in ("checadas", "correcciones", "aclaraciones"):
+        conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{tabla}_uuid ON {tabla}(uuid)")
+
+    # Triggers: se recrean solo si todavía no incluyen la protección de uuid.
+    fila = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_chec_no_update'").fetchone()
+    if fila and "uuid" not in (fila[0] or ""):
+        conn.executescript("""
+        DROP TRIGGER IF EXISTS trg_chec_no_update;
+        DROP TRIGGER IF EXISTS trg_corr_no_update;
+        """)
+    conn.executescript("""
+    CREATE TRIGGER IF NOT EXISTS trg_chec_no_update
+    BEFORE UPDATE ON checadas
+    WHEN NOT (
+        OLD.id IS NEW.id
+        AND OLD.numero_empleado IS NEW.numero_empleado
+        AND OLD.curp IS NEW.curp
+        AND OLD.nombre_empleado IS NEW.nombre_empleado
+        AND OLD.fecha IS NEW.fecha
+        AND OLD.hora IS NEW.hora
+        AND OLD.fecha_hora IS NEW.fecha_hora
+        AND OLD.tipo IS NEW.tipo
+        AND OLD.sucursal IS NEW.sucursal
+        AND OLD.metodo IS NEW.metodo
+        AND OLD.es_alternativo IS NEW.es_alternativo
+        AND OLD.motivo_alternativo IS NEW.motivo_alternativo
+        AND OLD.registrado_por IS NEW.registrado_por
+        AND OLD.hash_anterior IS NEW.hash_anterior
+        AND OLD.hash_registro IS NEW.hash_registro
+        AND (OLD.uuid IS NEW.uuid OR OLD.uuid IS NULL OR OLD.uuid = '')
+        AND (OLD.dispositivo_id IS NEW.dispositivo_id OR OLD.dispositivo_id IS NULL OR OLD.dispositivo_id = '')
+        AND (OLD.sincronizado != NEW.sincronizado
+             OR ((OLD.uuid IS NULL OR OLD.uuid = '') AND NEW.uuid IS NOT NULL)
+             OR ((OLD.dispositivo_id IS NULL OR OLD.dispositivo_id = '') AND NEW.dispositivo_id IS NOT NULL))
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'No se pueden editar checadas; registra una corrección aparte');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_corr_no_update
+    BEFORE UPDATE ON correcciones
+    WHEN NOT (
+        OLD.id IS NEW.id
+        AND OLD.fecha_hora IS NEW.fecha_hora
+        AND OLD.checada_id IS NEW.checada_id
+        AND OLD.numero_empleado IS NEW.numero_empleado
+        AND OLD.curp IS NEW.curp
+        AND OLD.fecha_afectada IS NEW.fecha_afectada
+        AND OLD.tipo_incidencia IS NEW.tipo_incidencia
+        AND OLD.quien IS NEW.quien
+        AND OLD.motivo IS NEW.motivo
+        AND OLD.valor_ajustado IS NEW.valor_ajustado
+        AND OLD.hash_anterior IS NEW.hash_anterior
+        AND OLD.hash_registro IS NEW.hash_registro
+        AND (OLD.uuid IS NEW.uuid OR OLD.uuid IS NULL OR OLD.uuid = '')
+        AND (OLD.dispositivo_id IS NEW.dispositivo_id OR OLD.dispositivo_id IS NULL OR OLD.dispositivo_id = '')
+        AND (OLD.sincronizado != NEW.sincronizado
+             OR ((OLD.uuid IS NULL OR OLD.uuid = '') AND NEW.uuid IS NOT NULL)
+             OR ((OLD.dispositivo_id IS NULL OR OLD.dispositivo_id = '') AND NEW.dispositivo_id IS NOT NULL))
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'No se pueden editar correcciones');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_chec_uuid
+    AFTER INSERT ON checadas
+    WHEN NEW.uuid IS NULL OR NEW.uuid = ''
+    BEGIN
+        UPDATE checadas SET uuid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4'
+            || substr(lower(hex(randomblob(2))), 2) || '-a' || substr(lower(hex(randomblob(2))), 2) || '-'
+            || lower(hex(randomblob(6)))
+        WHERE id = NEW.id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_corr_uuid
+    AFTER INSERT ON correcciones
+    WHEN NEW.uuid IS NULL OR NEW.uuid = ''
+    BEGIN
+        UPDATE correcciones SET uuid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4'
+            || substr(lower(hex(randomblob(2))), 2) || '-a' || substr(lower(hex(randomblob(2))), 2) || '-'
+            || lower(hex(randomblob(6)))
+        WHERE id = NEW.id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_acl_uuid
+    AFTER INSERT ON aclaraciones
+    WHEN NEW.uuid IS NULL OR NEW.uuid = ''
+    BEGIN
+        UPDATE aclaraciones SET uuid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4'
+            || substr(lower(hex(randomblob(2))), 2) || '-a' || substr(lower(hex(randomblob(2))), 2) || '-'
+            || lower(hex(randomblob(6)))
+        WHERE id = NEW.id;
+    END;
+    """)
+    # Filas anteriores a esta versión: se les asigna uuid (ya con los triggers nuevos).
+    for tabla in ("checadas", "correcciones", "aclaraciones"):
+        for r in conn.execute(f"SELECT id FROM {tabla} WHERE uuid IS NULL OR uuid = ''").fetchall():
+            conn.execute(f"UPDATE {tabla} SET uuid = ? WHERE id = ?", (str(_uuid.uuid4()), r[0]))
+    conn.commit()
+
+
+def cambiar_pin_empleado(numero_empleado, pin):
+    """Cambia solo el PIN de un empleado (datos maestros vienen de RRHH). Queda pendiente de subir a la nube."""
+    num = str(numero_empleado or "").strip()
+    conn = obtener_conexion()
+    try:
+        ex = conn.execute("SELECT id FROM empleados WHERE numero_empleado = ?", (num,)).fetchone()
+        if ex is None:
+            raise ValueError("Empleado no encontrado.")
+        sal, h, v = _hash_pin(pin)
+        conn.execute(
+            "UPDATE empleados SET pin_sal=?, pin_hash=?, pin_vueltas=?, pin_pendiente=1 WHERE numero_empleado=?",
+            (sal, h, v, num),
+        )
+        conn.commit()
+    finally:
+        conn.close()

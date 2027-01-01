@@ -318,7 +318,11 @@ class VistaAsistencia(ctk.CTkFrame):
 
         form = ctk.CTkScrollableFrame(tab, fg_color=self.colores["fondo_principal"], corner_radius=14)
         form.grid(row=0, column=0, sticky="nsew", padx=(0, 8), pady=4)
-        ctk.CTkLabel(form, text="Alta / actualización de empleado", font=("Segoe UI", 15, "bold"), text_color="#1B5E20").pack(anchor="w", padx=12, pady=(8, 6))
+        self.lbl_titulo_emp = ctk.CTkLabel(form, text="Alta / actualización de empleado", font=("Segoe UI", 15, "bold"), text_color="#1B5E20")
+        self.lbl_titulo_emp.pack(anchor="w", padx=12, pady=(8, 6))
+        self.lbl_rrhh = ctk.CTkLabel(
+            form, text="Los datos de empleados vienen de RRHH (nube). Aquí solo puedes crear o cambiar el PIN.",
+            font=("Segoe UI", 12), text_color="#4A5546", wraplength=300, justify="left")
 
         def campo(lbl, ph="", show=None):
             ctk.CTkLabel(form, text=lbl, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=12)
@@ -343,8 +347,10 @@ class VistaAsistencia(ctk.CTkFrame):
 
         btns = ctk.CTkFrame(form, fg_color="transparent")
         btns.pack(fill="x", padx=12, pady=8)
-        ctk.CTkButton(btns, text="Guardar empleado", fg_color="#2E7D32", hover_color="#1B5E20", command=self._guardar_empleado).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        ctk.CTkButton(btns, text="Dar de baja", fg_color="#C62828", hover_color="#A51F1F", command=self._baja_empleado).pack(side="left", expand=True, fill="x", padx=(4, 0))
+        self.btn_guardar_emp = ctk.CTkButton(btns, text="Guardar empleado", fg_color="#2E7D32", hover_color="#1B5E20", command=self._guardar_empleado)
+        self.btn_guardar_emp.pack(side="left", expand=True, fill="x", padx=(0, 4))
+        self.btn_baja_emp = ctk.CTkButton(btns, text="Dar de baja", fg_color="#C62828", hover_color="#A51F1F", command=self._baja_empleado)
+        self.btn_baja_emp.pack(side="left", expand=True, fill="x", padx=(4, 0))
 
         # Lista
         der = ctk.CTkFrame(tab, fg_color="#FFFFFF", corner_radius=14)
@@ -358,7 +364,54 @@ class VistaAsistencia(ctk.CTkFrame):
         self.tb_emp.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
         self.tb_emp.bind("<<TreeviewSelect>>", self._cargar_empleado_form)
 
+    def _aplicar_modo_empleados(self):
+        """Si los empleados vienen de la nube, los datos son de solo lectura; solo se cambia el PIN."""
+        from logica import sincronizacion as sinc
+        try:
+            nube = sinc.empleados_desde_nube()
+        except Exception:
+            nube = False
+        self._empleados_nube = nube
+        estado = "readonly" if nube else "normal"
+        for w in (self.e_num, self.e_nom, self.e_curp, self.e_puesto, self.e_suc, self.e_turno):
+            try:
+                w.configure(state=estado)
+            except Exception:
+                pass
+        if nube:
+            self.lbl_titulo_emp.configure(text="Empleados (datos de RRHH)")
+            self.lbl_rrhh.pack(anchor="w", padx=12, pady=(0, 6))
+            self.btn_guardar_emp.configure(text="Guardar PIN")
+            self.btn_baja_emp.configure(state="disabled")
+        else:
+            self.lbl_titulo_emp.configure(text="Alta / actualización de empleado")
+            self.lbl_rrhh.pack_forget()
+            self.btn_guardar_emp.configure(text="Guardar empleado")
+            self.btn_baja_emp.configure(state="normal")
+
     def _guardar_empleado(self):
+        if getattr(self, "_empleados_nube", False):
+            num = self.e_num.get().strip()
+            pin = self.e_pin.get().strip()
+            if not num:
+                messagebox.showinfo("PIN", "Selecciona un empleado de la lista.", parent=self)
+                return
+            if not pin:
+                messagebox.showinfo("PIN", "Escribe el PIN nuevo.", parent=self)
+                return
+            try:
+                asi.cambiar_pin_empleado(num, pin)
+            except Exception as ex:
+                messagebox.showwarning("PIN", str(ex), parent=self)
+                return
+            self.e_pin.delete(0, "end")
+            try:
+                from logica import sincronizacion as sinc
+                sinc.sincronizar_pronto()
+            except Exception:
+                pass
+            messagebox.showinfo("PIN", "PIN guardado. Se subirá a la nube en cuanto haya conexión.", parent=self)
+            return
         turno_id = self._mapa_turnos.get(self.e_turno.get())
         try:
             asi.guardar_empleado(
@@ -646,6 +699,9 @@ class VistaAsistencia(ctk.CTkFrame):
         ctk.CTkLabel(f1, text="Sucursal de esta PC:", font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=12)
         self.cfg_suc_pc = ctk.CTkComboBox(f1, values=[""])
         self.cfg_suc_pc.pack(fill="x", padx=12, pady=(1, 8))
+        ctk.CTkLabel(f1, text="Sucursal en la nube (clave):", font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=12)
+        self.cfg_suc_clave = ctk.CTkComboBox(f1, values=["(sin elegir)"] + [f"T{i:02d}" for i in range(1, 13)] + ["B01"])
+        self.cfg_suc_clave.pack(fill="x", padx=12, pady=(1, 8))
         ctk.CTkButton(f1, text="Guardar empresa y sucursal", fg_color="#2E7D32", command=self._guardar_empresa).pack(fill="x", padx=12, pady=(0, 12))
 
         # Tolerancias
@@ -707,6 +763,13 @@ class VistaAsistencia(ctk.CTkFrame):
             "registro_patronal": self.cfg_rp.get(),
             "sucursal_pc": self.cfg_suc_pc.get(),
         })
+        try:
+            from logica import sincronizacion as sinc
+            clave = self.cfg_suc_clave.get().strip()
+            sinc.guardar_sucursal_clave("" if clave.startswith("(") else clave)
+        except Exception as ex:
+            messagebox.showwarning("Sucursal en la nube", str(ex), parent=self)
+            return
         self.refrescar()
         messagebox.showinfo("Guardado", "Datos de empresa y sucursal guardados.", parent=self)
 
@@ -789,3 +852,9 @@ class VistaAsistencia(ctk.CTkFrame):
             ent.delete(0, "end")
             ent.insert(0, cfg.get(k, ""))
         self.cfg_suc_pc.set(cfg.get("sucursal_pc", ""))
+        try:
+            from logica import sincronizacion as sinc
+            self.cfg_suc_clave.set(sinc.sucursal_clave() or "(sin elegir)")
+        except Exception:
+            pass
+        self._aplicar_modo_empleados()
