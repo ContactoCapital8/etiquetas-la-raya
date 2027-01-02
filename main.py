@@ -688,15 +688,20 @@ class DashboardEtiquetas(ctk.CTk):
                 conn.close()
 
 
-    def _abrir_cambiar_pin(self):
+    def _abrir_cambiar_pin(self, numero=None, temporal=False):
         win = ctk.CTkToplevel(self)
         win.title("Cambiar mi PIN")
-        win.geometry("560x620")
+        win.geometry("560x680" if temporal else "560x620")
         win.configure(fg_color=CREMA)
         win.transient(self)
         win.grab_set()
         F = lambda s, b=False: ctk.CTkFont(family="Segoe UI", size=s, weight="bold" if b else "normal")
         ctk.CTkLabel(win, text="Cambiar mi PIN", font=F(28, True), text_color=VERDE).pack(pady=(22, 4))
+        if temporal:
+            ctk.CTkLabel(
+                win, text="Tu PIN es temporal, cámbialo ahora",
+                font=F(20, True), text_color="#B8610F", wraplength=500,
+            ).pack(pady=(0, 8))
         ctk.CTkLabel(
             win, text="Escribe tu número de empleado, tu PIN actual y el PIN nuevo dos veces.",
             font=F(16), text_color=TEXTO, wraplength=500,
@@ -713,6 +718,8 @@ class DashboardEtiquetas(ctk.CTk):
             ent = ctk.CTkEntry(win, height=46, font=F(20), show="•" if oculto else "", corner_radius=10)
             ent.pack(fill="x", padx=48, pady=(2, 10))
             campos[clave] = ent
+        if numero:
+            campos["numero"].insert(0, str(numero))
 
         aviso = ctk.CTkLabel(win, text="", font=F(16, True), text_color=ROJO, wraplength=480)
         aviso.pack(pady=(4, 8))
@@ -754,9 +761,11 @@ class DashboardEtiquetas(ctk.CTk):
                     from logica import asistencia as asi
                     conn = asi.obtener_conexion()
                     try:
+                        sal, h, vueltas = asi._hash_pin(nuevo)
                         conn.execute(
-                            "UPDATE empleados SET pin_pendiente = 0 WHERE numero_empleado = ?",
-                            (numero,),
+                            """UPDATE empleados SET pin_sal=?, pin_hash=?, pin_vueltas=?,
+                                      pin_pendiente=0, pin_temporal=0 WHERE numero_empleado=?""",
+                            (sal, h, vueltas, numero),
                         )
                         conn.commit()
                     finally:

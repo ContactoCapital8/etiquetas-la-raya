@@ -247,6 +247,9 @@ class VistaAsistencia(ctk.CTkFrame):
         if propia and aqui and propia != aqui and propia != "Sin sucursal":
             texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada. Registrado en {aqui} (tu sucursal es {propia})"
         self.lbl_resultado.configure(text=texto, text_color="#146C2E")
+        if emp.get("pin_temporal") and self.cambiar_pin:
+            numero = emp["numero_empleado"]
+            self.after(200, lambda n=numero: self.cambiar_pin(n, True))
         sig = asi.sugerir_siguiente_checada(emp["numero_empleado"])
         self.lbl_sugerencia.configure(text=f"Siguiente: {asi.ETIQUETAS_TIPO.get(sig, 'Entrada')}")
         for b in self.botones_checada.values():

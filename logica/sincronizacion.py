@@ -410,6 +410,11 @@ def _bajar_pines(cfg, conn, clave):
             "UPDATE empleados SET pin_sal=?, pin_hash=?, pin_vueltas=? WHERE numero_empleado=?",
             (p.get("pin_sal") or "", p["pin_hash"], int(p.get("pin_vueltas") or 200000), str(p["numero_empleado"])),
         )
+        if "pin_temporal" in p:
+            conn.execute(
+                "UPDATE empleados SET pin_temporal=? WHERE numero_empleado=?",
+                (1 if p.get("pin_temporal") else 0, str(p["numero_empleado"])),
+            )
 
 
 def _ping(cfg, clave):
@@ -438,7 +443,7 @@ MENSAJES_PIN = {
     "pin_igual": "El PIN nuevo debe ser diferente al PIN actual.",
     "pin_en_uso": "Ese PIN nuevo ya lo usa otra persona. Elige otro.",
     "equipo_no_aprobado": "Este equipo todavía no está aprobado. Pide a Recursos Humanos que lo apruebe.",
-    "no_encontrado": "No encontramos ese número de empleado en esta sucursal.",
+    "no_encontrado": "No encontramos ese número de empleado.",
 }
 
 

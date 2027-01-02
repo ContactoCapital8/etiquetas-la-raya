@@ -1049,7 +1049,8 @@ def _migrar_nube(conn):
         "checadas": [("uuid", "TEXT"), ("dispositivo_id", "TEXT")],
         "correcciones": [("uuid", "TEXT"), ("dispositivo_id", "TEXT")],
         "aclaraciones": [("uuid", "TEXT"), ("dispositivo_id", "TEXT")],
-        "empleados": [("pin_pendiente", "INTEGER NOT NULL DEFAULT 0"), ("desde_nube", "INTEGER NOT NULL DEFAULT 0")],
+        "empleados": [("pin_pendiente", "INTEGER NOT NULL DEFAULT 0"), ("desde_nube", "INTEGER NOT NULL DEFAULT 0"),
+                      ("pin_temporal", "INTEGER NOT NULL DEFAULT 0")],
         "turnos": [("id_nube", "INTEGER")],
     }
     for tabla, cols in nuevas.items():
