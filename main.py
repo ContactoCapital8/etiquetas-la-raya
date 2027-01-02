@@ -197,39 +197,6 @@ def _icono(tipo, color, tam=40):
     return im.resize((tam, tam), Image.LANCZOS)
 
 
-def _icono_boton_checada(tipo, tam=34):
-    """Iconos blancos de los 4 botones de checada (entrada, comida, regreso, salida)."""
-    n = 160
-    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    W = "#FFFFFF"
-    w = 12
-    if tipo == "ENTRADA":  # puerta con flecha hacia adentro
-        d.line((30, 146, 30, 16, 104, 16, 104, 146), fill=W, width=w)
-        d.line((16, 146, 146, 146), fill=W, width=w)
-        d.ellipse((84, 76, 96, 88), fill=W)
-        d.line((150, 80, 112, 80), fill=W, width=w)
-        d.polygon([(124, 60), (124, 100), (104, 80)], fill=W)
-    elif tipo == "SALIDA_COMIDA":  # tenedor y cuchillo
-        d.line((48, 16, 48, 146), fill=W, width=w)
-        for xx in (30, 48, 66):
-            d.line((xx, 14, xx, 58), fill=W, width=9)
-        d.line((30, 56, 66, 56), fill=W, width=9)
-        d.polygon([(112, 14), (128, 40), (122, 80), (104, 80), (100, 40)], fill=W)
-        d.line((113, 78, 113, 146), fill=W, width=w)
-    elif tipo == "REGRESO_COMIDA":  # caja (cubo) de regreso
-        d.polygon([(80, 12), (146, 46), (80, 80), (14, 46)], outline=W, width=w)
-        d.line((14, 46, 14, 116, 80, 150, 146, 116, 146, 46), fill=W, width=w)
-        d.line((80, 80, 80, 150), fill=W, width=w)
-    elif tipo == "SALIDA":  # puerta con flecha hacia afuera
-        d.line((30, 146, 30, 16, 96, 16, 96, 146), fill=W, width=w)
-        d.line((16, 146, 120, 146), fill=W, width=w)
-        d.ellipse((76, 76, 88, 88), fill=W)
-        d.line((104, 80, 140, 80), fill=W, width=w)
-        d.polygon([(128, 60), (128, 100), (150, 80)], fill=W)
-    return im.resize((tam, tam), Image.LANCZOS)
-
-
 def _reloj_analogico(ahora, tam=150):
     n = 480
     im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
@@ -250,25 +217,38 @@ def _reloj_analogico(ahora, tam=150):
 
 
 def empleado_por_pin(pin):
-    """Encuentra al colaborador activo cuyo PIN coincide (el PIN va cifrado; se compara igual que en Asistencia)."""
     from logica import asistencia as asi
-    pin = str(pin or "").strip()
-    if not pin:
-        raise ValueError("Escribe tu PIN.")
-    conn = asi.obtener_conexion()
-    try:
-        filas = conn.execute("SELECT * FROM empleados").fetchall()
-    finally:
-        conn.close()
-    coinciden = [dict(f) for f in filas if asi._verificar_pin_row(f, pin)]
-    activos = [f for f in coinciden if f["activo"]]
-    if len(activos) == 1:
-        return activos[0]
-    if len(activos) > 1:
-        raise ValueError("Este PIN coincide con más de un colaborador. Checa en la pestaña Asistencia con tu número de empleado.")
-    if coinciden:
-        raise ValueError("Este empleado está dado de baja.")
-    raise ValueError("PIN incorrecto.")
+    return asi.empleado_por_pin(pin)
+
+
+# Fondo, borde e icono. Tonos claros con iconos oscuros para leerlos con facilidad.
+COLORES_CIRCULOS = {
+    "Impresión": ("#DDEED2", "#5D945D", "#145A28"),
+    "Kileados": ("#DCECF8", "#6299C6", "#124C88"),
+    "Ofertas": ("#FCE9C8", "#D59B45", "#824600"),
+    "Mermas": ("#EBDEF3", "#A77EBE", "#60247F"),
+    "Uso interno": ("#D6EFEB", "#559F94", "#075C53"),
+    "Asistencia": ("#F9E0DC", "#D08078", "#982522"),
+}
+
+
+def _circulo_seccion(destino, tipo_ic, tam, encima=False):
+    fondo, borde, tinta = COLORES_CIRCULOS.get(destino, ("#DDEED2", "#5D945D", "#145A28"))
+    if encima:
+        fondo = _oscurecer(fondo, 0.93)
+    n = 480
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((6, 6, n - 7, n - 7), fill=fondo, outline=borde, width=9)
+    # Pequeños calados como los del papel picado.
+    for i in range(36):
+        a = math.radians(i * 10)
+        x = n / 2 + math.cos(a) * 207
+        y = n / 2 + math.sin(a) * 207
+        d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=TARJETA)
+    ic = _icono(tipo_ic, tinta, 240)
+    im.alpha_composite(ic, ((n - ic.width) // 2, (n - ic.height) // 2))
+    return im.resize((tam * 2, tam * 2), Image.LANCZOS)
 
 
 class DashboardEtiquetas(ctk.CTk):
@@ -318,28 +298,21 @@ class DashboardEtiquetas(ctk.CTk):
                 self._papel_img = None
         self._papel_tam = None
 
-        # 2. Pestañas de navegación (siempre visibles)
-        self.barra_pestanas = ctk.CTkFrame(self, fg_color="transparent")
-        self.barra_pestanas.grid(row=2, column=0, sticky="ew", padx=24, pady=(4, 6))
-        self.pestanas = {}
-        for i, (texto, destino, tipo_ic, color_ic) in enumerate(PESTANAS):
-            self.barra_pestanas.grid_columnconfigure(i, weight=1, uniform="tab")
-            ic = ctk.CTkImage(light_image=_icono(tipo_ic, color_ic, 44), size=(44, 44))
-            ic_act = ctk.CTkImage(light_image=_icono(tipo_ic, "#FFFFFF", 44), size=(44, 44))
-            b = ctk.CTkButton(
-                self.barra_pestanas, text=texto, image=ic, compound="top",
-                height=92, corner_radius=16, border_width=2, border_color=BORDE_TARJETA,
-                fg_color=TARJETA, hover_color="#F1E8D4", text_color=TEXTO,
-                font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"),
-                command=lambda d=destino: self.mostrar_vista(d),
-            )
-            b.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == len(PESTANAS) - 1 else 5))
-            self.pestanas[destino] = (b, ic, ic_act)
-
-        # Barra antigua de «← Inicio»: se conserva oculta (las pestañas son la navegación).
-        self.barra_regreso = ctk.CTkFrame(self, corner_radius=0, fg_color=VERDE, height=1)
-        self.btn_inicio = ctk.CTkButton(self.barra_regreso, text="← Inicio", command=lambda: self.mostrar_vista("Inicio"))
-        self.lbl_seccion = ctk.CTkLabel(self.barra_regreso, text="")
+        # 2. Regreso a Inicio, visible en todas las secciones.
+        self.barra_regreso = ctk.CTkFrame(self, fg_color="transparent")
+        ic_casa = ctk.CTkImage(light_image=_icono("casa", "#FFFFFF", 48), size=(28, 28))
+        self.btn_inicio = ctk.CTkButton(
+            self.barra_regreso, text="Inicio", image=ic_casa, compound="left",
+            width=190, height=48, corner_radius=14, fg_color=VERDE, hover_color=VERDE_OSCURO,
+            text_color="#FFFFFF", font=ctk.CTkFont(family="Segoe UI", size=20, weight="bold"),
+            command=lambda: self.mostrar_vista("Inicio"),
+        )
+        self.btn_inicio.pack(side="left")
+        self.lbl_seccion = ctk.CTkLabel(
+            self.barra_regreso, text="", text_color=TEXTO,
+            font=ctk.CTkFont(family="Segoe UI", size=24, weight="bold"),
+        )
+        self.lbl_seccion.pack(side="left", padx=20)
 
         # 3. Contenido
         self.contenedor_vistas = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
@@ -355,8 +328,6 @@ class DashboardEtiquetas(ctk.CTk):
         self.bind("<Configure>", self._programar_ajuste)
         self.after(200, self._acomodar)
         self.protocol("WM_DELETE_WINDOW", self.al_cerrar)
-        self._tick_reloj_inicio()
-
         try:
             import pyi_splash
             pyi_splash.close()
@@ -402,7 +373,7 @@ class DashboardEtiquetas(ctk.CTk):
         self.lbl_barra_der.pack(side="right", padx=18)
         # Estado de la nube (sincronización de asistencia), a la izquierda de impresora y versión.
         self.lbl_nube = ctk.CTkLabel(
-            pie, text="Nube: conectando…", text_color=TEXTO_SUAVE,
+            pie, text="Nube: conectando...", text_color=TEXTO_SUAVE,
             font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"),
         )
         self.lbl_nube.pack(side="right", padx=(8, 4))
@@ -447,7 +418,7 @@ class DashboardEtiquetas(ctk.CTk):
             titulo="Uso interno",
             subtitulo="Registra productos tomados para uso de la tienda o bodega. Los registros no se borran ni se editan.",
         )
-        self.vista_asistencia = VistaAsistencia(self.contenedor_vistas, colores)
+        self.vista_asistencia = VistaAsistencia(self.contenedor_vistas, colores, cambiar_pin=self._abrir_cambiar_pin)
 
     def al_cerrar(self):
         try:
@@ -457,14 +428,12 @@ class DashboardEtiquetas(ctk.CTk):
         self.destroy()
 
     def _marcar_pestana(self, nombre_vista):
-        activa = PESTANA_PADRE.get(nombre_vista, nombre_vista)
-        for destino, (b, ic, ic_act) in self.pestanas.items():
-            if destino == activa:
-                b.configure(fg_color=VERDE, hover_color=VERDE_OSCURO, text_color="#FFFFFF",
-                            border_color=VERDE_OSCURO, image=ic_act)
-            else:
-                b.configure(fg_color=TARJETA, hover_color="#F1E8D4", text_color=TEXTO,
-                            border_color=BORDE_TARJETA, image=ic)
+        if nombre_vista == "Inicio":
+            self.barra_regreso.grid_forget()
+            return
+        nombres = {d: t for t, d, _ic, _c in PESTANAS}
+        self.lbl_seccion.configure(text=nombres.get(nombre_vista, nombre_vista))
+        self.barra_regreso.grid(row=2, column=0, sticky="ew", padx=24, pady=(8, 8))
 
     def mostrar_vista(self, nombre_vista):
         vistas = {
@@ -490,7 +459,6 @@ class DashboardEtiquetas(ctk.CTk):
 
         if nombre_vista == "Inicio":
             self.actualizar_dashboard_inicio()
-            self._actualizar_sugerencia_inicio()
             self.vista_inicio.grid(row=0, column=0, sticky="nsew")
             return
 
@@ -506,7 +474,7 @@ class DashboardEtiquetas(ctk.CTk):
         if nombre_vista == "Ofertas":
             self.vista_ofertas.mostrar()
 
-    # ------------------------------------------------- vista Inicio v1.0.6
+    # ------------------------------------------------- vista Inicio
     def generar_vista_inicio(self):
         frame = ctk.CTkFrame(self.contenedor_vistas, fg_color="transparent", corner_radius=0)
         frame.grid_columnconfigure(0, weight=50, uniform="col")
@@ -514,87 +482,59 @@ class DashboardEtiquetas(ctk.CTk):
         frame.grid_rowconfigure(0, weight=1)
         F = lambda s, b=False: ctk.CTkFont(family="Segoe UI", size=s, weight="bold" if b else "normal")
 
-        # ---------------- Izquierda: Registrar asistencia ----------------
+        # ---------------- Izquierda: Secciones ----------------
         izq = ctk.CTkFrame(frame, corner_radius=20, fg_color=TARJETA, border_width=1, border_color=BORDE_TARJETA)
         izq.grid(row=0, column=0, sticky="nsew", padx=(24, 8), pady=(0, 2))
         izq.grid_columnconfigure(0, weight=1)
         izq.grid_rowconfigure(1, weight=1)
+        self.caja_secciones = izq
 
         cab = ctk.CTkFrame(izq, fg_color="transparent")
         cab.grid(row=0, column=0, sticky="w", padx=20, pady=(14, 4))
-        ctk.CTkLabel(cab, image=ctk.CTkImage(light_image=_icono("reloj", VERDE, 40), size=(36, 36)), text="").pack(side="left", padx=(0, 10))
-        ctk.CTkLabel(cab, text="Registrar asistencia", text_color=VERDE, font=F(26, True)).pack(side="left")
+        ctk.CTkLabel(cab, text="Secciones", text_color=VERDE, font=F(26, True)).pack(side="left")
 
-        ctk.CTkButton(
-            cab, text="Cambiar mi PIN", width=190, height=46, corner_radius=12,
-            fg_color="#D97818", hover_color="#B8610F", text_color="#FFFFFF",
-            font=F(18, True), command=self._abrir_cambiar_pin,
-        ).pack(side="left", padx=(18, 0))
+        self.menu_circulos = ctk.CTkFrame(izq, fg_color="transparent", corner_radius=0)
+        self.menu_circulos.grid(row=1, column=0, sticky="nsew", padx=14, pady=(4, 12))
+        self.menu_circulos.grid_columnconfigure((0, 1, 2), weight=1, uniform="circulos")
 
-        cuerpo = ctk.CTkFrame(izq, fg_color="transparent")
-        cuerpo.grid(row=1, column=0, sticky="nsew", padx=20, pady=(4, 6))
-        cuerpo.grid_columnconfigure(0, weight=0)
-        cuerpo.grid_columnconfigure(1, weight=1)
-        cuerpo.grid_rowconfigure(0, weight=0)
+        secciones = [p for p in PESTANAS if p[1] != "Inicio"]
+        for fila in range((len(secciones) + 2) // 3):
+            self.menu_circulos.grid_rowconfigure(fila, weight=1, uniform="filas_circulos")
+        self.circulos = {}
+        self._tam_circulo = 150
+        for i, (texto, destino, tipo_ic, _color) in enumerate(secciones):
+            celda = ctk.CTkFrame(self.menu_circulos, fg_color="transparent", corner_radius=0)
+            celda.grid(row=i // 3, column=i % 3, sticky="nsew", padx=4, pady=4)
+            centro = ctk.CTkFrame(celda, fg_color="transparent", corner_radius=0)
+            centro.pack(expand=True)
+            t = self._tam_circulo
+            normal = ctk.CTkImage(light_image=_circulo_seccion(destino, tipo_ic, t), size=(t, t))
+            hover = ctk.CTkImage(light_image=_circulo_seccion(destino, tipo_ic, t, True), size=(t, t))
+            boton = ctk.CTkLabel(centro, text="", image=normal, width=t, height=t, cursor="hand2", fg_color="transparent")
+            boton.pack(side="top", pady=(0, 8))
+            nombre = ctk.CTkLabel(centro, text=texto, text_color=TEXTO, font=F(20, True), cursor="hand2")
+            nombre.pack()
+            self.circulos[destino] = {"boton": boton, "nombre": nombre, "tipo": tipo_ic, "normal": normal, "hover": hover, "celda": celda}
 
-        self.lbl_reloj_analogico = ctk.CTkLabel(cuerpo, text="")
-        self.lbl_reloj_analogico.grid(row=0, column=0, padx=(4, 18), sticky="n")
-        self._reloj_minuto = None
+            def abrir(_e=None, d=destino):
+                self.mostrar_vista(d)
 
-        der_reloj = ctk.CTkFrame(cuerpo, fg_color="transparent")
-        der_reloj.grid(row=0, column=1, sticky="new")
-        fila_hora = ctk.CTkFrame(der_reloj, fg_color="transparent")
-        fila_hora.pack(anchor="w", pady=(4, 0))
-        self.lbl_hora_grande = ctk.CTkLabel(fila_hora, text="00:00", text_color=TEXTO, font=F(64, True))
-        self.lbl_hora_grande.pack(side="left")
-        self.lbl_ampm = ctk.CTkLabel(fila_hora, text="a. m.", text_color=TEXTO, font=F(24, True))
-        self.lbl_ampm.pack(side="left", padx=(10, 0), pady=(22, 0))
-        self.lbl_fecha_inicio = ctk.CTkLabel(der_reloj, text="", text_color=TEXTO_SUAVE, font=F(16))
-        self.lbl_fecha_inicio.pack(anchor="w")
+            def entrar(_e=None, d=destino):
+                c = self.circulos[d]
+                c["boton"].configure(image=c["hover"])
 
-        self.ent_pin_inicio = ctk.CTkEntry(
-            der_reloj, placeholder_text="Escribe tu PIN", show="•", height=52, corner_radius=12,
-            border_width=2, border_color="#CFC3A8", fg_color="#FFFFFF", text_color=TEXTO,
-            font=F(20),
-        )
-        self.ent_pin_inicio.pack(fill="x", pady=(12, 0))
-        self.ent_pin_inicio.bind("<KeyRelease>", self._actualizar_sugerencia_inicio)
+            def salir(_e=None, d=destino):
+                c = self.circulos[d]
+                c["boton"].configure(image=c["normal"])
 
-        botones = ctk.CTkFrame(cuerpo, fg_color="transparent")
-        botones.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        cuerpo.grid_rowconfigure(2, weight=1)
-        botones.grid_columnconfigure((0, 1), weight=1, uniform="chk")
-        estilos = {
-            "ENTRADA": ("#146C2E", "#0E5222"),
-            "SALIDA_COMIDA": ("#D9720F", "#B55C08"),
-            "REGRESO_COMIDA": ("#1565C0", "#0F4E96"),
-            "SALIDA": ("#C62828", "#A51F1F"),
-        }
-        self.botones_inicio_checada = {}
-        self._iconos_checada = {}
-        for i, (clave, texto) in enumerate((("ENTRADA", "Entrada"), ("SALIDA_COMIDA", "Salida a comida"),
-                                            ("REGRESO_COMIDA", "Regreso de comida"), ("SALIDA", "Salida"))):
-            fg, hv = estilos[clave]
-            ic = ctk.CTkImage(light_image=_icono_boton_checada(clave, 40), size=(32, 32))
-            self._iconos_checada[clave] = ic
-            b = ctk.CTkButton(
-                botones, text=texto, image=ic, compound="left", height=64, corner_radius=14,
-                fg_color=fg, hover_color=hv, text_color="#FFFFFF", border_width=0, border_color="#FFD54F",
-                font=F(20, True), command=lambda t=clave: self._checar_inicio(t),
-            )
-            b.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0 if i % 2 == 0 else 6, 6 if i % 2 == 0 else 0), pady=5)
-            self.botones_inicio_checada[clave] = b
-
-        self.lbl_te_toca = ctk.CTkLabel(izq, text="Te toca: Entrada", text_color=TEXTO, font=F(16, True))
-        self.lbl_te_toca.grid(row=3, column=0, pady=(0, 2))
-        self.lbl_resultado_inicio = ctk.CTkLabel(
-            izq, text="Escribe tu PIN y presiona el botón que te toca.", text_color=TEXTO_SUAVE, font=F(15, True),
-            wraplength=560,
-        )
-        self.lbl_resultado_inicio.grid(row=4, column=0, pady=(0, 10), padx=16)
+            for w in (celda, boton, nombre):
+                w.bind("<Button-1>", abrir)
+                w.bind("<Enter>", entrar, add="+")
+                w.bind("<Leave>", salir, add="+")
 
         # ---------------- Derecha: Resumen ----------------
         der = ctk.CTkFrame(frame, corner_radius=20, fg_color=TARJETA, border_width=1, border_color=BORDE_TARJETA)
+        self.resumen_inicio = der
         der.grid(row=0, column=1, sticky="nsew", padx=(8, 24), pady=(0, 2))
         der.grid_columnconfigure(0, weight=1)
         der.grid_rowconfigure(2, weight=1)
@@ -637,65 +577,6 @@ class DashboardEtiquetas(ctk.CTk):
         return frame
 
     # ------------------------------------------------- reloj y checadas de Inicio
-    def _tick_reloj_inicio(self):
-        ahora = datetime.now()
-        h12 = ahora.hour % 12 or 12
-        self.lbl_hora_grande.configure(text=f"{h12}:{ahora.minute:02d}")
-        self.lbl_ampm.configure(text="a. m." if ahora.hour < 12 else "p. m.")
-        dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-        self.lbl_fecha_inicio.configure(text=f"{dias[ahora.weekday()].capitalize()} {ahora.strftime('%d/%m/%Y')}")
-        minuto = (ahora.hour, ahora.minute, self._tam_reloj())
-        if minuto != self._reloj_minuto:
-            self._reloj_minuto = minuto
-            t = minuto[2]
-            self.lbl_reloj_analogico.configure(image=ctk.CTkImage(light_image=_reloj_analogico(ahora, t * 3), size=(t, t)))
-        self.after(1000, self._tick_reloj_inicio)
-
-    def _tam_reloj(self):
-        return getattr(self, "_tam_reloj_actual", 150)
-
-    def _actualizar_sugerencia_inicio(self, _e=None):
-        from logica import asistencia as asi
-        sug = "ENTRADA"
-        pin = self.ent_pin_inicio.get().strip()
-        if pin:
-            try:
-                emp = empleado_por_pin(pin)
-                sug = asi.sugerir_siguiente_checada(emp["numero_empleado"])
-            except Exception:
-                sug = "ENTRADA"
-        self.lbl_te_toca.configure(text=f"Te toca: {asi.ETIQUETAS_TIPO.get(sug, 'Entrada')}")
-        for k, b in self.botones_inicio_checada.items():
-            b.configure(border_width=4 if (pin and k == sug) else 0)
-
-    def _checar_inicio(self, tipo):
-        """Misma validación y mismo guardado (cadena de hashes) que el checador de Asistencia."""
-        from logica import asistencia as asi
-        pin = self.ent_pin_inicio.get().strip()
-        self.ent_pin_inicio.delete(0, "end")
-        if not pin:
-            self.lbl_resultado_inicio.configure(text="Escribe tu PIN.", text_color=ROJO)
-            self._actualizar_sugerencia_inicio()
-            return
-        try:
-            emp = empleado_por_pin(pin)
-            reg = asi.registrar_checada(emp["numero_empleado"], pin, tipo)
-        except Exception as ex:
-            self.lbl_resultado_inicio.configure(text=str(ex), text_color=ROJO)
-            self._actualizar_sugerencia_inicio()
-            return
-        etiq = asi.ETIQUETAS_TIPO[tipo]
-        texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada a las {reg['hora']} ({reg['sucursal']})"
-        propia = str(emp.get("sucursal") or "").strip()
-        aqui = str(reg.get("sucursal") or "").strip()
-        if propia and aqui and propia != aqui and propia != "Sin sucursal":
-            texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada. Registrado en {aqui} (tu sucursal es {propia})"
-        self.lbl_resultado_inicio.configure(text=texto, text_color=VERDE)
-        sig = asi.sugerir_siguiente_checada(emp["numero_empleado"])
-        self.lbl_te_toca.configure(text=f"Siguiente: {asi.ETIQUETAS_TIPO.get(sig, 'Entrada')}")
-        for b in self.botones_inicio_checada.values():
-            b.configure(border_width=0)
-
     # ------------------------------------------------- ajuste de tamaños
     def _programar_ajuste(self, evento=None):
         if evento is not None and evento.widget is not self:
@@ -721,24 +602,20 @@ class DashboardEtiquetas(ctk.CTk):
                 self._papel_tam = nuevo
                 self.lbl_papel.configure(image=ctk.CTkImage(light_image=self._papel_img, size=nuevo), height=nuevo[1])
 
-        alto_tab = 92 if alto >= 860 else (80 if alto >= 800 else 70)
-        if alto_tab != getattr(self, "_alto_tab", None):
-            self._alto_tab = alto_tab
-            t_ic = 44 if alto_tab >= 92 else (38 if alto_tab >= 80 else 32)
-            for destino, (b, _i, _a) in self.pestanas.items():
-                tipo_ic = dict((d, t) for _x, d, t, _c in PESTANAS)[destino]
-                color_ic = dict((d, c) for _x, d, _t, c in PESTANAS)[destino]
-                ic = ctk.CTkImage(light_image=_icono(tipo_ic, color_ic, 44), size=(t_ic, t_ic))
-                ic_act = ctk.CTkImage(light_image=_icono(tipo_ic, "#FFFFFF", 44), size=(t_ic, t_ic))
-                b.configure(height=alto_tab)
-                self.pestanas[destino] = (b, ic, ic_act)
-            self._marcar_pestana(getattr(self, "_vista_actual", "Inicio"))
-        grande = alto >= 860 and ancho >= 1500
-        t = 170 if grande else 124
-        if t != getattr(self, "_tam_reloj_actual", None):
-            self._tam_reloj_actual = t
-            self._reloj_minuto = None
-            self.lbl_hora_grande.configure(font=ctk.CTkFont(family="Segoe UI", size=76 if grande else 56, weight="bold"))
+        por_ancho = int((ancho - 130) / 6) - 22
+        por_alto = int((alto - 250) / 2) - 52
+        t = max(80, min(210, por_ancho, por_alto))
+        if t != self._tam_circulo:
+            self._tam_circulo = t
+            for destino, c in self.circulos.items():
+                c["normal"] = ctk.CTkImage(light_image=_circulo_seccion(destino, c["tipo"], t), size=(t, t))
+                c["hover"] = ctk.CTkImage(light_image=_circulo_seccion(destino, c["tipo"], t, True), size=(t, t))
+                c["boton"].configure(image=c["normal"], width=t, height=t)
+            for texto, destino, _i, _c in PESTANAS:
+                if destino in self.circulos:
+                    self.circulos[destino]["nombre"].configure(
+                        font=ctk.CTkFont(family="Segoe UI", size=15 if ancho < 1150 else 20, weight="bold"),
+                        wraplength=int((ancho - 140) / 6))
 
     def actualizar_dashboard_inicio(self):
         impresora = str(cargar_configuracion().get("impresora_activa", "No configurada"))

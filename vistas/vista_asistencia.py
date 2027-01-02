@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Pantalla de Asistencia (Checador + Mis registros + Panel Supervisor / RRHH).
 
-- Checador: número de empleado + PIN + 4 botones (Entrada, Salida a comida,
+- Checador: PIN + 4 botones (Entrada, Salida a comida,
   Regreso de comida, Salida) con sugerencia automática del siguiente tipo.
 - Mis registros / Aclaración: el colaborador consulta solo sus registros con su PIN.
 - Supervisor / RRHH: protegido con la clave de supervisor (empleados, incidencias,
@@ -11,19 +11,54 @@
 from datetime import datetime, timedelta
 from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
+from PIL import Image, ImageDraw
 
 from logica import asistencia as asi
 from logica import reporte_pdf
 from logica import supervisor as sup
 
 
+def _icono_boton_checada(tipo, tam=34):
+    """Iconos blancos de los 4 botones de checada (entrada, comida, regreso, salida)."""
+    n = 160
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    W = "#FFFFFF"
+    w = 12
+    if tipo == "ENTRADA":  # puerta con flecha hacia adentro
+        d.line((30, 146, 30, 16, 104, 16, 104, 146), fill=W, width=w)
+        d.line((16, 146, 146, 146), fill=W, width=w)
+        d.ellipse((84, 76, 96, 88), fill=W)
+        d.line((150, 80, 112, 80), fill=W, width=w)
+        d.polygon([(124, 60), (124, 100), (104, 80)], fill=W)
+    elif tipo == "SALIDA_COMIDA":  # tenedor y cuchillo
+        d.line((48, 16, 48, 146), fill=W, width=w)
+        for xx in (30, 48, 66):
+            d.line((xx, 14, xx, 58), fill=W, width=9)
+        d.line((30, 56, 66, 56), fill=W, width=9)
+        d.polygon([(112, 14), (128, 40), (122, 80), (104, 80), (100, 40)], fill=W)
+        d.line((113, 78, 113, 146), fill=W, width=w)
+    elif tipo == "REGRESO_COMIDA":  # caja (cubo) de regreso
+        d.polygon([(80, 12), (146, 46), (80, 80), (14, 46)], outline=W, width=w)
+        d.line((14, 46, 14, 116, 80, 150, 146, 116, 146, 46), fill=W, width=w)
+        d.line((80, 80, 80, 150), fill=W, width=w)
+    elif tipo == "SALIDA":  # puerta con flecha hacia afuera
+        d.line((30, 146, 30, 16, 96, 16, 96, 146), fill=W, width=w)
+        d.line((16, 146, 120, 146), fill=W, width=w)
+        d.ellipse((76, 76, 88, 88), fill=W)
+        d.line((104, 80, 140, 80), fill=W, width=w)
+        d.polygon([(128, 60), (128, 100), (150, 80)], fill=W)
+    return im.resize((tam, tam), Image.LANCZOS)
+
+
 class VistaAsistencia(ctk.CTkFrame):
-    def __init__(self, master, colores):
+    def __init__(self, master, colores, cambiar_pin=None):
         super().__init__(
             master, corner_radius=24, fg_color=colores["blanco_tarjetas"],
             border_width=1, border_color=colores["lila_claro"],
         )
         self.colores = colores
+        self.cambiar_pin = cambiar_pin
         self.supervisor_activo = ""
         self.ultimo_reporte = None
         self.grid_columnconfigure(0, weight=1)
@@ -98,18 +133,16 @@ class VistaAsistencia(ctk.CTkFrame):
 
         creds = ctk.CTkFrame(centro, fg_color="transparent")
         creds.pack(pady=(18, 10))
-        ctk.CTkLabel(creds, text="Número de empleado:", font=("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=10)
-        ctk.CTkLabel(creds, text="PIN:", font=("Segoe UI", 14, "bold")).grid(row=0, column=1, sticky="w", padx=10)
-
-        self.chk_num = ctk.CTkEntry(creds, width=210, height=42, font=("Segoe UI", 16), placeholder_text="Ej. 101")
-        self.chk_num.grid(row=1, column=0, padx=10, pady=4)
-        self.chk_num.bind("<KeyRelease>", self._actualizar_sugerencia)
-
-        self.chk_pin = ctk.CTkEntry(creds, width=210, height=42, font=("Segoe UI", 16), show="*", placeholder_text="••••")
-        self.chk_pin.grid(row=1, column=1, padx=10, pady=4)
+        ctk.CTkLabel(creds, text="Tu PIN:", font=("Segoe UI", 18, "bold"), text_color=self.colores["texto_principal"]).grid(row=0, column=0, pady=(0, 4))
+        self.chk_pin = ctk.CTkEntry(
+            creds, width=340, height=52, corner_radius=12, border_width=2,
+            font=("Segoe UI", 20), show="•", placeholder_text="Escribe tu PIN",
+        )
+        self.chk_pin.grid(row=1, column=0, padx=10, pady=4)
+        self.chk_pin.bind("<KeyRelease>", self._actualizar_sugerencia)
 
         self.lbl_sugerencia = ctk.CTkLabel(
-            centro, text="Sugerencia: Entrada",
+            centro, text="Te toca: Entrada",
             font=("Segoe UI", 13, "bold"), text_color=self.colores["violeta_brillante"],
         )
         self.lbl_sugerencia.pack(pady=(4, 10))
@@ -120,25 +153,28 @@ class VistaAsistencia(ctk.CTkFrame):
 
         self.botones_checada = {}
         colores_btn = {
-            "ENTRADA": ("#1B5E20", "#144A19"),
-            "SALIDA_COMIDA": ("#D67B0C", "#B56808"),
-            "REGRESO_COMIDA": ("#00897B", "#00695C"),
-            "SALIDA": ("#1565C0", "#0F4E96"),
+            "ENTRADA": ("#146C2E", "#0E5222"),
+            "SALIDA_COMIDA": ("#D9720F", "#B55C08"),
+            "REGRESO_COMIDA": ("#1565C0", "#0F4E96"),
+            "SALIDA": ("#C62828", "#A51F1F"),
         }
+        self._iconos_checada = {}
         for i, (clave, texto) in enumerate(asi.TIPOS_CHECADA):
             c_fg, c_hv = colores_btn[clave]
+            ic = ctk.CTkImage(light_image=_icono_boton_checada(clave, 40), size=(32, 32))
+            self._iconos_checada[clave] = ic
             b = ctk.CTkButton(
-                grid_btns, text=texto, height=64, corner_radius=16,
-                fg_color=c_fg, hover_color=c_hv, border_width=0, border_color="#FFD54F",
-                font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"),
+                grid_btns, text=texto, image=ic, compound="left", height=64, corner_radius=16,
+                fg_color=c_fg, hover_color=c_hv, text_color="#FFFFFF", border_width=0, border_color="#FFD54F",
+                font=ctk.CTkFont(family="Segoe UI", size=19, weight="bold"),
                 command=lambda t=clave: self._checar(t),
             )
             b.grid(row=0, column=i, padx=8, sticky="ew")
             self.botones_checada[clave] = b
 
         self.lbl_resultado = ctk.CTkLabel(
-            centro, text="Escribe tu número y PIN, luego presiona el botón correspondiente.",
-            font=("Segoe UI", 14, "bold"), text_color=self.colores["texto_secundario"],
+            centro, text="Escribe tu PIN y presiona el botón que te toca.",
+            font=("Segoe UI", 17, "bold"), wraplength=850, text_color=self.colores["texto_secundario"],
         )
         self.lbl_resultado.pack(pady=(8, 16))
 
@@ -160,7 +196,15 @@ class VistaAsistencia(ctk.CTkFrame):
             command=self._entrar_supervisor,
         ).pack(side="right")
 
-        self._resaltar_sugerencia("ENTRADA")
+        if self.cambiar_pin:
+            self.btn_cambiar_pin = ctk.CTkButton(
+                pie, text="Cambiar mi PIN", height=40, width=190, corner_radius=12,
+                fg_color="#D97818", hover_color="#B8610F", text_color="#FFFFFF",
+                font=("Segoe UI", 15, "bold"), command=self.cambiar_pin,
+            )
+            self.btn_cambiar_pin.pack(side="left", padx=12)
+
+        self._actualizar_sugerencia()
         return f
 
     def _tick_reloj(self):
@@ -169,33 +213,44 @@ class VistaAsistencia(ctk.CTkFrame):
         self.lbl_fecha.configure(text=ahora.strftime("%d/%m/%Y"))
         self.after(1000, self._tick_reloj)
 
-    def _resaltar_sugerencia(self, tipo_sug):
-        self.lbl_sugerencia.configure(text=f"Siguiente checada sugerida: {asi.ETIQUETAS_TIPO.get(tipo_sug, 'Entrada')}")
-        for k, b in self.botones_checada.items():
-            b.configure(border_width=4 if k == tipo_sug else 0)
-
     def _actualizar_sugerencia(self, _e=None):
-        sug = asi.sugerir_siguiente_checada(self.chk_num.get())
-        self._resaltar_sugerencia(sug)
+        sug = "ENTRADA"
+        pin = self.chk_pin.get().strip()
+        if pin:
+            try:
+                emp = asi.empleado_por_pin(pin)
+                sug = asi.sugerir_siguiente_checada(emp["numero_empleado"])
+            except Exception:
+                sug = "ENTRADA"
+        self.lbl_sugerencia.configure(text=f"Te toca: {asi.ETIQUETAS_TIPO.get(sug, 'Entrada')}")
+        for k, b in self.botones_checada.items():
+            b.configure(border_width=4 if (pin and k == sug) else 0)
 
     def _checar(self, tipo):
-        num = self.chk_num.get().strip()
         pin = self.chk_pin.get().strip()
         self.chk_pin.delete(0, "end")
-        if not num or not pin:
-            self.lbl_resultado.configure(text="Escribe tu número de empleado y tu PIN.", text_color="#C62828")
+        if not pin:
+            self.lbl_resultado.configure(text="Escribe tu PIN.", text_color="#C62828")
+            self._actualizar_sugerencia()
             return
         try:
-            reg = asi.registrar_checada(num, pin, tipo)
+            emp = asi.empleado_por_pin(pin)
+            reg = asi.registrar_checada(emp["numero_empleado"], pin, tipo)
         except Exception as ex:
             self.lbl_resultado.configure(text=str(ex), text_color="#C62828")
+            self._actualizar_sugerencia()
             return
         etiq = asi.ETIQUETAS_TIPO[tipo]
-        self.lbl_resultado.configure(
-            text=f"✓ {reg['nombre_empleado']} — {etiq} registrada a las {reg['hora']} ({reg['sucursal']})",
-            text_color="#1B5E20",
-        )
-        self._actualizar_sugerencia()
+        texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada a las {reg['hora']} ({reg['sucursal']})"
+        propia = str(emp.get("sucursal") or "").strip()
+        aqui = str(reg.get("sucursal") or "").strip()
+        if propia and aqui and propia != aqui and propia != "Sin sucursal":
+            texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada. Registrado en {aqui} (tu sucursal es {propia})"
+        self.lbl_resultado.configure(text=texto, text_color="#146C2E")
+        sig = asi.sugerir_siguiente_checada(emp["numero_empleado"])
+        self.lbl_sugerencia.configure(text=f"Siguiente: {asi.ETIQUETAS_TIPO.get(sig, 'Entrada')}")
+        for b in self.botones_checada.values():
+            b.configure(border_width=0)
 
     def _abrir_mis_registros(self):
         win = ctk.CTkToplevel(self)
@@ -207,7 +262,7 @@ class VistaAsistencia(ctk.CTkFrame):
         top.pack(fill="x", padx=20, pady=(14, 8))
         ctk.CTkLabel(top, text="Núm. empleado:", font=("Segoe UI", 12, "bold")).pack(side="left", padx=(0, 4))
         e_num = ctk.CTkEntry(top, width=110)
-        e_num.insert(0, self.chk_num.get().strip())
+
         e_num.pack(side="left", padx=(0, 10))
         ctk.CTkLabel(top, text="PIN:", font=("Segoe UI", 12, "bold")).pack(side="left", padx=(0, 4))
         e_pin = ctk.CTkEntry(top, width=110, show="*")

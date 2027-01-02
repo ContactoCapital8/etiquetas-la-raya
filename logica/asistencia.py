@@ -516,6 +516,27 @@ def autenticar_empleado(numero_empleado, pin):
         conn.close()
 
 
+def empleado_por_pin(pin):
+    """Encuentra al colaborador activo cuyo PIN coincide."""
+    pin = str(pin or "").strip()
+    if not pin:
+        raise ValueError("Escribe tu PIN.")
+    conn = obtener_conexion()
+    try:
+        filas = conn.execute("SELECT * FROM empleados").fetchall()
+    finally:
+        conn.close()
+    coinciden = [dict(f) for f in filas if _verificar_pin_row(f, pin)]
+    activos = [f for f in coinciden if f["activo"]]
+    if len(activos) == 1:
+        return activos[0]
+    if len(activos) > 1:
+        raise ValueError("Este PIN coincide con más de un colaborador. Pide ayuda a tu supervisor.")
+    if coinciden:
+        raise ValueError("Este empleado está dado de baja.")
+    raise ValueError("PIN incorrecto.")
+
+
 def registrar_checada(numero_empleado, pin, tipo, metodo="PIN", sucursal=None):
     if tipo not in ETIQUETAS_TIPO:
         raise ValueError("Tipo de checada no válido.")

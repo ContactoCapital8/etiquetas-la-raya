@@ -540,7 +540,7 @@ def texto_estado():
     if e == "sin_sucursal":
         return "Nube: falta sucursal"
     if e == "iniciando":
-        base = "Nube: conectando…"
+        base = "Nube: conectando..."
     elif e == "sin_internet":
         base = "Nube: sin internet"
     elif e == "pendiente_aprobacion":
