@@ -2,6 +2,7 @@
 """Sincronización con la nube (Supabase laraya-asistencia).
 
 - Sube checadas, correcciones y aclaraciones pendientes (sincronizado = 0).
+- Sube mermas y uso interno, con sus confirmaciones y observaciones.
 - Sube los PIN cambiados en esta PC (solo el hash).
 - Descarga empleados de la sucursal de esta PC y los turnos (RRHH es el maestro).
 - Envía un aviso de conexión ("ping") para el panel «Asistencia en vivo».
@@ -466,6 +467,189 @@ def cambiar_pin_propio(numero_empleado, pin_actual, pin_nuevo):
     return str(codigo or "")
 
 
+def _db_movimientos():
+    """Abre movimientos_laraya.db y prepara las tablas de envío a la nube.
+    No modifica los registros: los identificadores de envío van en tablas aparte,
+    porque los movimientos no se pueden editar.
+    """
+    from . import movimientos as mov
+    conn = mov.obtener_conexion()
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS movimientos_sync (
+        movimiento_id INTEGER PRIMARY KEY,
+        uuid TEXT NOT NULL UNIQUE,
+        dispositivo_id TEXT NOT NULL,
+        subido INTEGER NOT NULL DEFAULT 0,
+        confirmacion_uuid TEXT,
+        confirmacion_subida INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS observaciones_sync (
+        observacion_id INTEGER PRIMARY KEY,
+        uuid TEXT NOT NULL UNIQUE,
+        subido INTEGER NOT NULL DEFAULT 0
+    );
+    """)
+    return conn
+
+
+def _preparar_sync_movimientos(conn):
+    """Asigna un identificador estable a cada registro existente o nuevo (carga inicial incluida)."""
+    disp = dispositivo_id()
+    for f in conn.execute("SELECT id FROM movimientos WHERE id NOT IN (SELECT movimiento_id FROM movimientos_sync)").fetchall():
+        conn.execute(
+            "INSERT INTO movimientos_sync (movimiento_id, uuid, dispositivo_id) VALUES (?, ?, ?)",
+            (f[0], str(uuid.uuid4()), disp),
+        )
+    for f in conn.execute(
+        "SELECT id FROM movimientos_observaciones WHERE id NOT IN (SELECT observacion_id FROM observaciones_sync)"
+    ).fetchall():
+        conn.execute(
+            "INSERT INTO observaciones_sync (observacion_id, uuid) VALUES (?, ?)",
+            (f[0], str(uuid.uuid4())),
+        )
+    for f in conn.execute("SELECT movimiento_id FROM movimientos_sync WHERE confirmacion_uuid IS NULL").fetchall():
+        conn.execute("UPDATE movimientos_sync SET confirmacion_uuid = ? WHERE movimiento_id = ?",
+                     (str(uuid.uuid4()), f[0]))
+    conn.commit()
+
+
+def _subir_movimientos(cfg, clave):
+    """Sube mermas y uso interno, y después confirmaciones y observaciones nuevas.
+    Devuelve errores que no son de conexión. Si no hay internet, lanza ErrorNube.
+    """
+    errores = []
+    conn = _db_movimientos()
+    try:
+        _preparar_sync_movimientos(conn)
+        filas = conn.execute(
+            """SELECT m.*, s.uuid, s.dispositivo_id
+               FROM movimientos m JOIN movimientos_sync s ON s.movimiento_id = m.id
+               WHERE s.subido = 0 ORDER BY m.id"""
+        ).fetchall()
+        for r in filas:
+            r = dict(r)
+            confirmado = r["estado"] == "Confirmado"
+            cuerpo = {
+                "id": r["uuid"],
+                "dispositivo_id": r["dispositivo_id"],
+                "tipo": r["tipo"],
+                "sucursal_clave": clave,
+                "sucursal": r["sucursal"],
+                "codigo": r["codigo"],
+                "nombre_producto": r["nombre_producto"],
+                "cantidad": r["cantidad"],
+                "peso_kg": r["peso_kg"],
+                "motivo": r["motivo"] or "",
+                "colaborador": r["colaborador"],
+                "fecha_hora": _iso_local(r["fecha_hora"]),
+                "estado": "Confirmado" if confirmado else "Pendiente",
+                "confirmado_por": r["confirmado_por"] if confirmado else None,
+                "confirmado_en": _iso_local(r["confirmado_en"]) if confirmado and r["confirmado_en"] else None,
+            }
+            try:
+                _peticion(cfg, "POST", "/rest/v1/movimientos_tienda?on_conflict=id", cuerpo,
+                          prefer="resolution=ignore-duplicates,return=minimal")
+            except ErrorNube as e:
+                if e.sin_internet:
+                    raise
+                if e.codigo == 404:
+                    return errores
+                errores.append(f"movimiento {r['id']}: {e}")
+                continue
+            if confirmado:
+                conn.execute(
+                    "UPDATE movimientos_sync SET subido = 1, confirmacion_subida = 1 WHERE movimiento_id = ?",
+                    (r["id"],),
+                )
+            else:
+                conn.execute("UPDATE movimientos_sync SET subido = 1 WHERE movimiento_id = ?", (r["id"],))
+            conn.commit()
+
+        # Confirmaciones hechas después de subir el registro: se agregan como evento.
+        confs = conn.execute(
+            """SELECT m.id, m.confirmado_por, m.confirmado_en, s.uuid, s.dispositivo_id, s.confirmacion_uuid
+               FROM movimientos m JOIN movimientos_sync s ON s.movimiento_id = m.id
+               WHERE s.subido = 1 AND s.confirmacion_subida = 0 AND m.estado = 'Confirmado'
+               ORDER BY m.id"""
+        ).fetchall()
+        for r in confs:
+            r = dict(r)
+            cuerpo = {
+                "id": r["confirmacion_uuid"],
+                "dispositivo_id": r["dispositivo_id"],
+                "movimiento_id": r["uuid"],
+                "sucursal_clave": clave,
+                "tipo_evento": "CONFIRMACION",
+                "fecha_hora": _iso_local(r["confirmado_en"]),
+                "autor": r["confirmado_por"] or "Supervisor",
+                "texto": None,
+            }
+            try:
+                _peticion(cfg, "POST", "/rest/v1/movimientos_tienda_eventos?on_conflict=id", cuerpo,
+                          prefer="resolution=ignore-duplicates,return=minimal")
+            except ErrorNube as e:
+                if e.sin_internet:
+                    raise
+                if e.codigo == 404:
+                    return errores
+                errores.append(f"confirmacion {r['id']}: {e}")
+                continue
+            conn.execute("UPDATE movimientos_sync SET confirmacion_subida = 1 WHERE movimiento_id = ?", (r["id"],))
+            conn.commit()
+
+        obs = conn.execute(
+            """SELECT o.id, o.fecha_hora, o.autor, o.texto, os.uuid,
+                      s.uuid AS mov_uuid, s.dispositivo_id
+               FROM movimientos_observaciones o
+               JOIN observaciones_sync os ON os.observacion_id = o.id
+               JOIN movimientos_sync s ON s.movimiento_id = o.movimiento_id
+               WHERE os.subido = 0 AND s.subido = 1
+               ORDER BY o.id"""
+        ).fetchall()
+        for r in obs:
+            r = dict(r)
+            cuerpo = {
+                "id": r["uuid"],
+                "dispositivo_id": r["dispositivo_id"],
+                "movimiento_id": r["mov_uuid"],
+                "sucursal_clave": clave,
+                "tipo_evento": "OBSERVACION",
+                "fecha_hora": _iso_local(r["fecha_hora"]),
+                "autor": r["autor"],
+                "texto": r["texto"],
+            }
+            try:
+                _peticion(cfg, "POST", "/rest/v1/movimientos_tienda_eventos?on_conflict=id", cuerpo,
+                          prefer="resolution=ignore-duplicates,return=minimal")
+            except ErrorNube as e:
+                if e.sin_internet:
+                    raise
+                if e.codigo == 404:
+                    return errores
+                errores.append(f"observacion {r['id']}: {e}")
+                continue
+            conn.execute("UPDATE observaciones_sync SET subido = 1 WHERE observacion_id = ?", (r["id"],))
+            conn.commit()
+    finally:
+        conn.close()
+    return errores
+
+
+def _pendientes_movimientos():
+    conn = _db_movimientos()
+    try:
+        _preparar_sync_movimientos(conn)
+        n = conn.execute("SELECT COUNT(*) FROM movimientos_sync WHERE subido = 0").fetchone()[0]
+        n += conn.execute(
+            """SELECT COUNT(*) FROM movimientos m JOIN movimientos_sync s ON s.movimiento_id = m.id
+               WHERE s.subido = 1 AND s.confirmacion_subida = 0 AND m.estado = 'Confirmado'"""
+        ).fetchone()[0]
+        n += conn.execute("SELECT COUNT(*) FROM observaciones_sync WHERE subido = 0").fetchone()[0]
+        return n
+    finally:
+        conn.close()
+
+
 def contar_pendientes(conn=None):
     propio = conn is None
     if propio:
@@ -475,10 +659,14 @@ def contar_pendientes(conn=None):
         for t in ("checadas", "aclaraciones"):
             n += conn.execute(f"SELECT COUNT(*) FROM {t} WHERE sincronizado = 0").fetchone()[0]
         n += conn.execute("SELECT COUNT(*) FROM empleados WHERE pin_pendiente = 1").fetchone()[0]
-        return n
     finally:
         if propio:
             conn.close()
+    try:
+        n += _pendientes_movimientos()
+    except Exception:
+        pass
+    return n
 
 
 def _poner_estado(**kw):
@@ -505,6 +693,7 @@ def sincronizar_una_vez(forzar_descarga=False):
             _, err = _subir_pendientes(cfg, conn, clave)
             errores += err
             errores += _subir_pines(cfg, conn)
+            errores += _subir_movimientos(cfg, clave)
             if forzar_descarga or time.time() - _ultimo_refresco >= REFRESCO_EMPLEADOS_SEG:
                 _bajar_catalogos(cfg, conn, clave)
                 _ultimo_refresco = time.time()
