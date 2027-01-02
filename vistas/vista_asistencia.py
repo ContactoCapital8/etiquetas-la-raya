@@ -820,6 +820,9 @@ class VistaAsistencia(ctk.CTkFrame):
         )
 
         emps = asi.listar_empleados()
+        propia = str(asi.obtener_config().get("sucursal_pc") or "").strip()
+        if propia:
+            emps = sorted(emps, key=lambda e: (str(e.get("sucursal") or "").strip() != propia, not e.get("activo"), str(e.get("nombre") or "")))
         for item in self.tb_emp.get_children():
             self.tb_emp.delete(item)
         opts_emp = []

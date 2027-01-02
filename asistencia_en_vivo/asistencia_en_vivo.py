@@ -222,12 +222,15 @@ def calcular(d):
             "numero": c["numero_empleado"],
             "fecha": c["fecha"],
             "hora24": str(c["hora"])[:8],
+            "fuera": bool(c.get("fuera_de_sucursal")),
+            "sucursal_empleado": nombre_suc.get(c.get("sucursal_empleado"), c.get("sucursal_empleado") or ""),
         })
     return {
         "feed": feed,
         "presentes": len(presentes),
         "retardos": len(retardos),
         "faltas": len(faltas),
+        "fuera": sum(1 for c in d["checadas"] if c.get("fuera_de_sucursal")),
         "conectadas": len([s for s in sucs if s["clave"] in conectadas]),
         "total_suc": len(sucs),
         "grid": grid,
@@ -344,6 +347,14 @@ class App(ctk.CTk):
         ctk.CTkLabel(cab, text="Checadas en tiempo real", font=F(28, True), text_color=VERDE).pack(side="left")
         self.lbl_vivo = ctk.CTkLabel(cab, text="● en vivo", font=F(17, True), text_color="#3FA34D")
         self.lbl_vivo.pack(side="left", padx=12)
+        self.solo_fuera = ctk.BooleanVar(value=False)
+        self.chk_fuera = ctk.CTkCheckBox(
+            cab, text="Solo fuera de su sucursal", variable=self.solo_fuera,
+            font=F(16, True), text_color="#B8610F", command=self._repintar_feed,
+        )
+        self.chk_fuera.pack(side="right")
+        self.lbl_fuera = ctk.CTkLabel(cab, text="", font=F(16, True), text_color="#B8610F")
+        self.lbl_fuera.pack(side="right", padx=12)
         self.feed = ctk.CTkScrollableFrame(izq, fg_color="transparent")
         self.feed.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         self.feed.grid_columnconfigure(0, weight=1)
@@ -418,17 +429,33 @@ class App(ctk.CTk):
         self.stats["retardos"].configure(text=str(r["retardos"]))
         self.stats["faltas"].configure(text=str(r["faltas"]))
         self.stats["conectadas"].configure(text=f"{r['conectadas']} de {r['total_suc']}")
+        self.lbl_fuera.configure(text=f"Fuera de su sucursal: {r.get('fuera', 0)}")
+        self._ultimo_feed = r
+        self._repintar_feed()
 
+    def _repintar_feed(self):
+        r = getattr(self, "_ultimo_feed", None)
+        if not r:
+            return
         for w in self.feed.winfo_children():
             w.destroy()
-        if not r["feed"]:
+        filas = r["feed"]
+        if self.solo_fuera.get():
+            filas = [f for f in filas if f.get("fuera")]
+        if not filas:
             ctk.CTkLabel(self.feed, text="Todavía no hay checadas hoy.", font=F(18), text_color=TEXTO_SUAVE).grid(row=0, column=0, pady=30)
-        for i, f in enumerate(r["feed"]):
+        for i, f in enumerate(filas):
             fila = ctk.CTkFrame(self.feed, fg_color=FILA, corner_radius=12, border_width=1, border_color=BORDE)
             fila.grid(row=i, column=0, sticky="ew", pady=4, padx=4)
             fila.grid_columnconfigure(0, weight=1)
             ctk.CTkLabel(fila, text=f"{f['hora']}  -  {f['nombre']}  -  {f['sucursal']}", font=F(20, True),
                          text_color=TEXTO, anchor="w").grid(row=0, column=0, sticky="ew", padx=16, pady=10)
+            if f.get("fuera"):
+                ctk.CTkLabel(
+                    fila,
+                    text=f"Fuera de su sucursal · checó en {f['sucursal']} · su sucursal es {f.get('sucursal_empleado') or 'sin sucursal'}",
+                    font=F(15, True), text_color="#FFFFFF", fg_color="#D97818", corner_radius=10, height=32,
+                ).grid(row=1, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 8))
             texto, color = ETIQUETA_TIPO.get(f["tipo"], (f["tipo"], TEXTO_SUAVE))
             ctk.CTkLabel(fila, text=texto, font=F(17, True), text_color="#FFFFFF", fg_color=color,
                          corner_radius=10, width=160, height=38).grid(row=0, column=1, padx=12, pady=8)
@@ -517,8 +544,10 @@ class App(ctk.CTk):
                 c["fecha"], str(c["hora"])[:8], c["numero_empleado"], c["nombre_empleado"],
                 self.ultimo["nombre_suc"].get(c["sucursal_clave"], c["sucursal_clave"]),
                 ETIQUETA_TIPO.get(c["tipo"], (c["tipo"],))[0], c.get("metodo", ""),
+                self.ultimo["nombre_suc"].get(c.get("sucursal_empleado"), c.get("sucursal_empleado") or ""),
+                "Sí" if c.get("fuera_de_sucursal") else "No",
             ])
-        encabezado = ["Fecha", "Hora", "No. empleado", "Nombre", "Sucursal", "Tipo", "Método"]
+        encabezado = ["Fecha", "Hora", "No. empleado", "Nombre", "Sucursal", "Tipo", "Método", "Sucursal del empleado", "Fuera de su sucursal"]
         try:
             import openpyxl  # noqa
             tiene_xlsx = True

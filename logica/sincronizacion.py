@@ -312,7 +312,7 @@ def _bajar_catalogos(cfg, conn, clave):
     nombres = {s["clave"]: s["nombre"] for s in sucs}
     emps = _peticion(
         cfg, "GET",
-        "/rest/v1/empleados?select=numero_empleado,nombre,puesto,sucursal_clave,turno_id,activo" + f"&sucursal_clave=eq.{_q(clave)}&order=numero_empleado",
+        "/rest/v1/empleados?select=numero_empleado,nombre,puesto,sucursal_clave,turno_id,activo&order=numero_empleado",
     ) or []
 
     mapa_turnos = {}
@@ -353,7 +353,7 @@ def _bajar_catalogos(cfg, conn, clave):
                 """INSERT INTO empleados (numero_empleado, nombre, curp, puesto, sucursal, turno_id,
                        pin_sal, pin_hash, pin_vueltas, activo, fecha_alta, fecha_baja, sincronizado, desde_nube)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)""",
-                (num, e["nombre"], "", e.get("puesto") or "", suc_nombre, turno_local,
+                (num, e["nombre"], "SINCURP-" + num, e.get("puesto") or "", suc_nombre, turno_local,
                  e.get("pin_sal") or "", e.get("pin_hash") or "", int(e.get("pin_vueltas") or 200000),
                  activo, str(e.get("fecha_alta") or "")[:10], e.get("fecha_baja")),
             )
@@ -378,9 +378,16 @@ def _bajar_catalogos(cfg, conn, clave):
 def _bajar_pines(cfg, conn, clave):
     """Trae los hash de PIN de la sucursal. Usa la función protegida; si la nube aún no la tiene, la forma anterior."""
     try:
-        pines = _peticion(cfg, "POST", "/rest/v1/rpc/pines_sucursal", {
-            "p_clave": clave, "p_dispositivo": dispositivo_id(),
-        }) or []
+        try:
+            pines = _peticion(cfg, "POST", "/rest/v1/rpc/pines_todos", {
+                "p_dispositivo": dispositivo_id(),
+            }) or []
+        except ErrorNube as e:
+            if e.sin_internet or e.codigo != 404:
+                raise
+            pines = _peticion(cfg, "POST", "/rest/v1/rpc/pines_sucursal", {
+                "p_clave": clave, "p_dispositivo": dispositivo_id(),
+            }) or []
     except ErrorNube as e:
         if e.sin_internet:
             raise

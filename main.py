@@ -685,10 +685,12 @@ class DashboardEtiquetas(ctk.CTk):
             self._actualizar_sugerencia_inicio()
             return
         etiq = asi.ETIQUETAS_TIPO[tipo]
-        self.lbl_resultado_inicio.configure(
-            text=f"✓ {reg['nombre_empleado']} — {etiq} registrada a las {reg['hora']} ({reg['sucursal']})",
-            text_color=VERDE,
-        )
+        texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada a las {reg['hora']} ({reg['sucursal']})"
+        propia = str(emp.get("sucursal") or "").strip()
+        aqui = str(reg.get("sucursal") or "").strip()
+        if propia and aqui and propia != aqui and propia != "Sin sucursal":
+            texto = f"✓ {reg['nombre_empleado']} — {etiq} registrada. Registrado en {aqui} (tu sucursal es {propia})"
+        self.lbl_resultado_inicio.configure(text=texto, text_color=VERDE)
         sig = asi.sugerir_siguiente_checada(emp["numero_empleado"])
         self.lbl_te_toca.configure(text=f"Siguiente: {asi.ETIQUETAS_TIPO.get(sig, 'Entrada')}")
         for b in self.botones_inicio_checada.values():
