@@ -29,3 +29,7 @@ entorno32/
 .vscode/
 PUBLICAR ACTUALIZACION/
 mermas_uso_interno/nube.json
+
+# Sesiones guardadas por los paneles
+sesion.dat
+sesion-*.tmp

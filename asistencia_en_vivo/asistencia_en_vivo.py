@@ -19,6 +19,13 @@ from datetime import datetime, timedelta, timezone
 
 import customtkinter as ctk
 from PIL import Image
+
+if not getattr(sys, "frozen", False):
+    _aqui = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, os.path.join(os.path.dirname(_aqui), "6.- NUEVO PROGRAMA DE ETIQUETAS (COPIA 01)", "comun"))
+    sys.path.insert(0, os.path.join(os.path.dirname(_aqui), "comun"))
+    sys.path.insert(0, _aqui)
+from recordar_sesion import RecordarSesion
 from tkinter import filedialog, messagebox
 
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
@@ -39,6 +46,7 @@ AZUL = "#1F5FBF"
 ROJO = "#C62828"
 FILA = "#FFF9EE"
 
+VERSION = "1.0.3"
 INTERVALO_SEG = 5
 GRACIA_MIN = 10            # tolerancia para retardo
 FALTA_DESPUES_MIN = 60     # falta si no hay entrada después de estos minutos
@@ -61,7 +69,10 @@ def F(tam, negrita=False):
 
 
 def leer_config():
-    with open(os.path.join(APP_DIR, "nube.json"), "r", encoding="utf-8") as f:
+    ruta = os.path.join(APP_DIR, "nube.json")
+    if not os.path.exists(ruta):
+        ruta = os.path.join(RECURSOS, "nube.json")
+    with open(ruta, "r", encoding="utf-8") as f:
         d = json.load(f)
     return d["url"].rstrip("/"), d["publishable_key"]
 
@@ -239,7 +250,8 @@ def calcular(d):
     }
 
 
-class App(ctk.CTk):
+class App(RecordarSesion, ctk.CTk):
+    APP_SESION = "AsistenciaEnVivo"
     def __init__(self):
         super().__init__()
         self.title("LA RAYA – Asistencia en vivo")
@@ -286,6 +298,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(caja, text="Contraseña:", font=F(17, True), text_color=TEXTO).pack(anchor="w", padx=50)
         self.e_clave = ctk.CTkEntry(caja, width=380, height=48, font=F(18), show="●", border_color=BORDE)
         self.e_clave.pack(padx=50, pady=(2, 8))
+        self._controles_recordar(caja, F, TEXTO, VERDE, VERDE_OSCURO, TEXTO_SUAVE)
         self.lbl_login = ctk.CTkLabel(caja, text="", font=F(16, True), text_color=ROJO)
         self.lbl_login.pack(pady=(2, 4))
         self.btn_entrar = ctk.CTkButton(caja, text="Entrar", width=380, height=52, corner_radius=14,
@@ -297,27 +310,35 @@ class App(ctk.CTk):
     def _entrar(self):
         correo = self.e_correo.get().strip()
         clave = self.e_clave.get()
+        if str(self.btn_entrar.cget("state")) == "disabled":
+            return
         if not correo or not clave:
             self.lbl_login.configure(text="Escribe tu correo y tu contraseña.")
             return
+        self._capturar_recordar()
+        intento = getattr(self, "_generacion_sesion", 0)
         self.btn_entrar.configure(state="disabled", text="Entrando…")
         self.lbl_login.configure(text="")
 
         def trabajo():
             try:
                 token, _ = iniciar_sesion(correo, clave)
-                self.after(0, lambda: self._sesion_ok(token))
+                self._despues_login(intento, lambda: self._sesion_ok(token))
             except ConnectionError as e:
-                self.after(0, lambda: self._sesion_error(str(e)))
+                self._despues_login(intento, lambda msg=str(e): self._sesion_error(msg))
             except Exception:
-                self.after(0, lambda: self._sesion_error("Correo o contraseña incorrectos."))
+                self._despues_login(intento, lambda: self._sesion_error("Correo o contraseña incorrectos."))
         threading.Thread(target=trabajo, daemon=True).start()
 
     def _sesion_error(self, msg):
+        self._error_recordar()
         self.lbl_login.configure(text=msg)
         self.btn_entrar.configure(state="normal", text="Entrar")
 
     def _sesion_ok(self, token):
+        self._guardar_tras_login()
+        self._generacion_sesion = getattr(self, "_generacion_sesion", 0) + 1
+        self._ocupado = False
         self.nube = Nube(token)
         self.unbind("<Return>")
         self._mostrar_panel()
@@ -393,23 +414,38 @@ class App(ctk.CTk):
         self.lbl_estado.pack(side="left", padx=10)
         self.lbl_actualizado = ctk.CTkLabel(pie, text="Actualizando…", font=F(17), text_color=TEXTO)
         self.lbl_actualizado.pack(side="right", padx=20)
+        self.btn_salir = ctk.CTkButton(pie, text="Cerrar sesión", width=120, height=32, corner_radius=8,
+                                      fg_color="transparent", hover_color="#F0E6D2", text_color=TEXTO_SUAVE,
+                                      border_width=1, border_color=BORDE, font=F(14), command=self._cerrar_sesion)
+        self.btn_salir.pack(side="right", padx=4)
         self._tick_actualizado()
 
-    def _consultar(self):
-        if self.nube is None or self._ocupado:
-            self.after(INTERVALO_SEG * 1000, self._consultar)
+    def _consultar(self, generacion=None):
+        actual = getattr(self, "_generacion_sesion", 0)
+        if self.nube is None or (generacion is not None and generacion != actual):
+            return
+        siguiente = lambda: self._consultar(actual)
+        if self._ocupado:
+            self.after(INTERVALO_SEG * 1000, siguiente)
             return
         self._ocupado = True
+        nube = self.nube
 
         def trabajo():
             try:
-                d = self.nube.datos()
+                d = nube.datos()
                 r = calcular(d)
-                self.after(0, lambda: self._pintar(r))
+                def listo():
+                    if getattr(self, "_generacion_sesion", 0) == actual and self.nube is not None:
+                        self._pintar(r)
+                self.after(0, listo)
             except Exception as e:
-                self.after(0, lambda: self._fallo(str(e)))
+                def fallo():
+                    if getattr(self, "_generacion_sesion", 0) == actual and self.nube is not None:
+                        self._fallo("")
+                self.after(0, fallo)
         threading.Thread(target=trabajo, daemon=True).start()
-        self.after(INTERVALO_SEG * 1000, self._consultar)
+        self.after(INTERVALO_SEG * 1000, siguiente)
 
     def _fallo(self, msg):
         self._ocupado = False
